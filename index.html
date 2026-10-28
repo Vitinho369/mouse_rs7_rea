@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mouse RS7 Controller</title>
+  <link rel="stylesheet" href="src/style.css" />
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top Bar -->
+    <header class="app-header">
+      <div class="brand-section">
+        <div class="brand-logo">RS7</div>
+        <div class="brand-text">
+          <h1>MOUSE RS7</h1>
+          <span class="sub-text">Advanced Wireless Driver</span>
+        </div>
+      </div>
+
+      <!-- Live Connection & Battery Widget -->
+      <div class="header-status-widget">
+        <!-- Connection Badge -->
+        <div class="status-badge" id="connBadge" title="Clique para alternar modo de teste">
+          <span class="status-dot online" id="connDot"></span>
+          <span class="status-icon" id="connIcon">📶</span>
+          <span class="status-text" id="connName">2.4 GHz</span>
+        </div>
+
+        <!-- Battery Widget -->
+        <div class="battery-widget" id="batteryWidget" title="Estado da Bateria">
+          <div class="battery-icon-container">
+            <div class="battery-body">
+              <div class="battery-fill" id="batteryFill" style="width: 85%;"></div>
+              <span class="charge-indicator" id="chargeIcon">⚡</span>
+            </div>
+            <div class="battery-tip"></div>
+          </div>
+          <div class="battery-details">
+            <span class="battery-percentage" id="batteryPercent">--%</span>
+            <span class="battery-status-sub" id="batteryStatusSub">Desconectado</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="header-actions">
+        <select id="profileSelect" class="select-field">
+          <option value="1">Perfil 1 (Gamer)</option>
+          <option value="2">Perfil 2 (FPS)</option>
+          <option value="3">Perfil 3 (MOBA)</option>
+          <option value="4">Perfil 4 (Produtividade)</option>
+          <option value="5">Perfil 5 (Custom)</option>
+        </select>
+        <button class="btn btn-primary" id="btnApplyAll">✓ Aplicar</button>
+      </div>
+    </header>
+
+    <!-- Main Navigation Tabs -->
+    <nav class="app-tabs">
+      <button class="tab-btn active" data-tab="tab-overview">
+        <span class="tab-icon">📊</span> Visão Geral & Bateria
+      </button>
+      <button class="tab-btn" data-tab="tab-dpi">
+        <span class="tab-icon">🎯</span> DPI & Sensor
+      </button>
+      <button class="tab-btn" data-tab="tab-buttons">
+        <span class="tab-icon">🖱️</span> Mapeamento de Botões
+      </button>
+      <button class="tab-btn" data-tab="tab-macros">
+        <span class="tab-icon">⚡</span> Macros
+      </button>
+      <button class="tab-btn" data-tab="tab-protocol">
+        <span class="tab-icon">🔍</span> Protocolo HID & Logs
+      </button>
+      <button class="tab-btn" data-tab="tab-settings">
+        <span class="tab-icon">⚙️</span> Backup & Restauração
+      </button>
+    </nav>
+
+    <!-- Tab Contents -->
+    <main class="app-content">
+
+      <!-- Disconnected Alert Banner -->
+      <div id="disconnectedBanner" class="alert-banner warning-banner" style="display: none;">
+        <span class="banner-icon">⚠️</span>
+        <div class="banner-content">
+          <strong id="bannerTitle">Mouse RS7 Desconectado</strong>
+          <p id="bannerDesc">Nenhum receptor 2.4 GHz ou cabo USB detectado. Conecte o mouse para realizar a leitura em tempo real e aplicar as configurações no hardware.</p>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="btnRefreshDevice" style="margin-left: auto;">🔄 Verificar Novamente</button>
+      </div>
+
+      <!-- TAB 1: VISÃO GERAL & BATERIA -->
+      <section class="tab-pane active" id="tab-overview">
+        <div class="grid-2col">
+          <div class="card">
+            <div class="card-header">
+              <h2>Status do Dispositivo</h2>
+              <span class="badge" id="cardHwStatus">Modo Normal</span>
+            </div>
+            <div class="card-body">
+              <div class="mouse-visual-card">
+                <img src="src/assets/img_mouse.png" alt="Mouse RS7" class="mouse-graphic" />
+                <div class="mouse-quick-info">
+                  <div class="info-row">
+                    <span class="label">Conexão Atual:</span>
+                    <strong class="val highlight" id="infoConn">2.4 GHz Sem Fio</strong>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">Nível de Bateria:</span>
+                    <strong class="val" id="infoBattery">85% (Autonomia ~45h)</strong>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">Carregamento:</span>
+                    <strong class="val" id="infoCharging">Não</strong>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">DPI Ativo:</span>
+                    <strong class="val highlight" id="infoActiveDpi">1600 DPI</strong>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">Taxa de Relatório:</span>
+                    <strong class="val" id="infoReportRate">1000 Hz</strong>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">Tempo de Debounce:</span>
+                    <strong class="val" id="infoDebounce">4 ms</strong>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">Firmware Mouse:</span>
+                    <span class="val" id="infoFwMouse">--</span>
+                  </div>
+                  <div class="info-row">
+                    <span class="label">Firmware Receptor:</span>
+                    <span class="val" id="infoFwReceiver">--</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Battery Charging Monitor Card -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Monitor de Bateria & Carregamento</h2>
+            </div>
+            <div class="card-body">
+              <div class="battery-gauge-panel">
+                <div class="battery-circular-gauge">
+                  <div class="gauge-percentage" id="gaugePct">--%</div>
+                  <div class="gauge-sub" id="gaugeStatusText">Aguardando dispositivo...</div>
+                </div>
+
+                <div class="battery-bar-container">
+                  <div class="battery-bar-track">
+                    <div class="battery-bar-progress" id="batteryBarProgress" style="width: 0%;"></div>
+                  </div>
+                  <div class="battery-bar-ticks">
+                    <span>0%</span>
+                    <span>25%</span>
+                    <span>50%</span>
+                    <span>75%</span>
+                    <span>100%</span>
+                  </div>
+                </div>
+
+                <div class="battery-telemetry-card">
+                  <h3>Telemetria do Dispositivo</h3>
+                  <div class="telemetry-grid">
+                    <div class="telemetry-item">
+                      <span class="telemetry-label">Status da Conexão</span>
+                      <strong class="telemetry-val" id="telemetryConn">Aguardando dispositivo...</strong>
+                    </div>
+                    <div class="telemetry-item">
+                      <span class="telemetry-label">Canal de Controle</span>
+                      <strong class="telemetry-val">Interface 2 (UsagePage 0xFF01)</strong>
+                    </div>
+                    <div class="telemetry-item">
+                      <span class="telemetry-label">Sonda em Tempo Real</span>
+                      <strong class="telemetry-val">1.5s (Reativo)</strong>
+                    </div>
+                    <div class="telemetry-item">
+                      <span class="telemetry-label">Persistência</span>
+                      <strong class="telemetry-val">Ativa (Local Disk)</strong>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: DPI & SENSOR -->
+      <section class="tab-pane" id="tab-dpi">
+        <div class="grid-2col">
+          <!-- DPI Stages -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Estágios de Resolução (DPI)</h2>
+              <span class="description">Ajuste de 50 a 26.000 DPI com indicador luminoso</span>
+            </div>
+            <div class="card-body">
+              <div class="dpi-stages-list" id="dpiStagesList">
+                <!-- Rendered dynamically -->
+              </div>
+
+              <div class="dpi-selected-editor" id="dpiEditorBox">
+                <h3>Ajustar Estágio Selecionado: <span id="currentEditingStageText">Estágio 2</span></h3>
+                <div class="slider-control">
+                  <input type="range" id="dpiSlider" min="50" max="26000" step="50" value="1600" />
+                  <div class="slider-inputs">
+                    <input type="number" id="dpiNumberInput" min="50" max="26000" step="50" value="1600" class="input-field" />
+                    <span>DPI</span>
+                  </div>
+                </div>
+                <div class="color-picker-row">
+                  <label>Cor do LED Indicador:</label>
+                  <input type="color" id="dpiColorInput" value="#0000FF" />
+                  <span id="dpiColorHex">#0000FF</span>
+                </div>
+                <div class="mt-4" style="display: flex; gap: 10px;">
+                  <button class="btn btn-secondary btn-sm" id="btnSetActiveDpiStage">🎯 Definir como Estágio Ativo</button>
+                  <button class="btn btn-primary btn-sm" id="btnApplyDpiSettings">✓ Aplicar no Mouse</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Performance & Sensor -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Desempenho & Parâmetros do Sensor</h2>
+            </div>
+            <div class="card-body">
+              <!-- Report Rate -->
+              <div class="setting-group">
+                <label class="setting-title">Taxa de Relatório (Polling Rate)</label>
+                <p class="setting-desc">Frequência em que o mouse transmite suas coordenadas ao sistema.</p>
+                <div class="radio-pills" id="reportRatePills">
+                  <button class="pill-btn" data-rate="125">125 Hz</button>
+                  <button class="pill-btn" data-rate="250">250 Hz</button>
+                  <button class="pill-btn" data-rate="500">500 Hz</button>
+                  <button class="pill-btn active" data-rate="1000">1000 Hz</button>
+                  <button class="pill-btn" data-rate="2000">2000 Hz</button>
+                  <button class="pill-btn" data-rate="4000">4000 Hz</button>
+                  <button class="pill-btn" data-rate="8000">8000 Hz</button>
+                </div>
+              </div>
+
+              <!-- Debounce Time -->
+              <div class="setting-group">
+                <div class="title-with-val">
+                  <label class="setting-title">Tempo de Debounce (Anti-Double Click)</label>
+                  <span class="badge" id="debounceValText">4 ms</span>
+                </div>
+                <p class="setting-desc">Filtro de latência de cliques mecânicos para evitar cliques involuntários.</p>
+                <div class="slider-control">
+                  <input type="range" id="debounceSlider" min="0" max="20" step="1" value="4" />
+                  <div class="slider-ticks">
+                    <span>0ms</span>
+                    <span>4ms</span>
+                    <span>8ms</span>
+                    <span>12ms</span>
+                    <span>16ms</span>
+                    <span>20ms</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Sensor Advanced -->
+              <div class="setting-group">
+                <label class="setting-title">Ajustes Avançados do Sensor Óptico</label>
+                
+                <div class="checkbox-row">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkLodHigh" />
+                    <span class="custom-chk"></span>
+                    <span>Distância de Levantamento Alta (LOD 2.0 mm / Desmarcado: 1.0 mm)</span>
+                  </label>
+                </div>
+
+                <div class="checkbox-row">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkMotionSync" checked />
+                    <span class="custom-chk"></span>
+                    <span>Motion Sync (Sincronização de ciclos do sensor)</span>
+                  </label>
+                </div>
+
+                <div class="checkbox-row">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkRipple" />
+                    <span class="custom-chk"></span>
+                    <span>Controle de Ondulações (Ripple Control para DPI > 9000)</span>
+                  </label>
+                </div>
+
+                <div class="checkbox-row">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="chkAngleSnap" />
+                    <span class="custom-chk"></span>
+                    <span>Angle Snap (Correção de trajetória em linha reta)</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: MAPEAMENTO DE BOTÕES -->
+      <section class="tab-pane" id="tab-buttons">
+        <div class="grid-2col">
+          <div class="card">
+            <div class="card-header">
+              <h2>Layout do Mouse RS7 (8 Botões)</h2>
+              <span class="description">Clique no botão para redefinir sua função</span>
+            </div>
+            <div class="card-body mouse-map-view">
+              <div class="mouse-diagram-wrapper">
+                <img src="src/assets/img_mouse.png" alt="Mouse RS7 Layout" class="diagram-mouse-img" />
+                
+                <!-- Markers for 8 buttons -->
+                <div class="btn-pin pin-1 active" data-id="1" title="Botão 1: Clique Esquerdo">1</div>
+                <div class="btn-pin pin-2" data-id="2" title="Botão 2: Clique Direito">2</div>
+                <div class="btn-pin pin-3" data-id="3" title="Botão 3: Scroll Central">3</div>
+                <div class="btn-pin pin-4" data-id="4" title="Botão 4: Avançar (Lateral)">4</div>
+                <div class="btn-pin pin-5" data-id="5" title="Botão 5: Voltar (Lateral)">5</div>
+                <div class="btn-pin pin-6" data-id="6" title="Botão 6: Ciclar DPI">6</div>
+                <div class="btn-pin pin-7" data-id="7" title="Botão 7: Taxa de Relatório">7</div>
+                <div class="btn-pin pin-8" data-id="8" title="Botão 8: Troca de Perfil">8</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Button Configuration Panel -->
+          <div class="card">
+            <div class="card-header">
+              <h2 id="btnEditorTitle">Configuração: Botão 1</h2>
+            </div>
+            <div class="card-body">
+              <div class="btn-config-editor">
+                <div class="form-group">
+                  <label>Função Selecionada:</label>
+                  <select id="btnActionTypeSelect" class="select-field">
+                    <optgroup label="Cliques do Mouse">
+                      <option value="0x0120">Clique Esquerdo</option>
+                      <option value="0x0220">Clique Direito</option>
+                      <option value="0x0420">Clique Central (Scroll)</option>
+                      <option value="0x0820">Avançar (Lateral Frente)</option>
+                      <option value="0x1020">Voltar (Lateral Trás)</option>
+                      <option value="0x2020">Duplo Clique</option>
+                    </optgroup>
+                    <optgroup label="Controles de DPI">
+                      <option value="0x5521">Ciclar DPI (Loop)</option>
+                      <option value="0x0121">DPI +</option>
+                      <option value="0x0221">DPI -</option>
+                    </optgroup>
+                    <optgroup label="Controles de Taxa">
+                      <option value="0x0321">Ciclar Taxa de Relatório</option>
+                    </optgroup>
+                    <optgroup label="Gamer Especial">
+                      <option value="0x0421">Tecla de Disparo Rápido (Fire Key)</option>
+                      <option value="0x0521">Tecla de Precisão (Aim / Sniper Key)</option>
+                    </optgroup>
+                    <optgroup label="Multimídia">
+                      <option value="0x0124">Aumentar Volume</option>
+                      <option value="0x0224">Diminuir Volume</option>
+                      <option value="0x0324">Mudo</option>
+                      <option value="0x0424">Play / Pause</option>
+                      <option value="0x0524">Próxima Faixa</option>
+                      <option value="0x0624">Faixa Anterior</option>
+                    </optgroup>
+                    <optgroup label="Macros">
+                      <option value="macro">Executar Macro...</option>
+                    </optgroup>
+                    <optgroup label="Outro">
+                      <option value="0x0000">Desativado</option>
+                    </optgroup>
+                  </select>
+                </div>
+
+                <div class="form-group" id="macroAssignGroup" style="display: none;">
+                  <label>Macro Associada:</label>
+                  <select id="macroAssignSelect" class="select-field">
+                    <!-- Populated dynamically -->
+                  </select>
+                </div>
+
+                <div class="lock-notice" id="leftBtnLockNotice">
+                  🔒 <strong>Trava de Segurança:</strong> O Botão 1 é o clique principal de navegação. Mudar esta tecla requer confirmação para evitar perda de controle do cursor.
+                </div>
+
+                <button class="btn btn-primary mt-2" id="btnSaveMapping">✓ Salvar e Gravar no Mouse</button>
+              </div>
+
+              <!-- Buttons Summary Table -->
+              <h3 class="mt-4">Resumo dos 8 Botões</h3>
+              <table class="compact-table" id="buttonsSummaryTable">
+                <thead>
+                  <tr>
+                    <th>Nº</th>
+                    <th>Botão</th>
+                    <th>Ação Atribuída</th>
+                    <th>Código Hex</th>
+                  </tr>
+                </thead>
+                <tbody id="buttonsTableBody">
+                  <!-- Populated dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: MACROS -->
+      <section class="tab-pane" id="tab-macros">
+        <div class="grid-2col">
+          <!-- Macros List -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Biblioteca de Macros</h2>
+              <button class="btn btn-primary btn-sm" id="btnNewMacro">+ Nova Macro</button>
+            </div>
+            <div class="card-body">
+              <div class="macro-list" id="macroListContainer">
+                <!-- Populated dynamically -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Macro Editor -->
+          <div class="card">
+            <div class="card-header">
+              <h2 id="macroEditorTitle">Editor de Macro</h2>
+              <div class="header-btns">
+                <button class="btn btn-danger btn-sm" id="btnDeleteMacro">Excluir</button>
+                <button class="btn btn-primary btn-sm" id="btnSaveMacro">Salvar Macro</button>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="form-row">
+                <div class="form-group flex-1">
+                  <label>Nome da Macro:</label>
+                  <input type="text" id="macroNameInput" class="input-field" value="Nova Macro" />
+                </div>
+                <div class="form-group">
+                  <label>Modo de Repetição:</label>
+                  <select id="macroLoopMode" class="select-field">
+                    <option value="0">Executar N vezes</option>
+                    <option value="1">Repetir enquanto pressionado</option>
+                    <option value="2">Repetir até qualquer outro clique</option>
+                  </select>
+                </div>
+                <div class="form-group" id="loopTimesGroup">
+                  <label>Vezes:</label>
+                  <input type="number" id="macroLoopTimes" class="input-field" min="1" max="999" value="1" style="width: 80px;" />
+                </div>
+              </div>
+
+              <div class="macro-recorder-bar">
+                <button class="btn btn-record" id="btnRecordMacro">● Gravar Teclas</button>
+                <button class="btn btn-secondary btn-sm" id="btnAddDelayEvent">+ Delay (ms)</button>
+                <button class="btn btn-secondary btn-sm" id="btnAddMouseEvent">+ Clique Mouse</button>
+                <button class="btn btn-secondary btn-sm" id="btnClearEvents">Limpar Tudo</button>
+              </div>
+
+              <div class="macro-events-table-wrapper">
+                <table class="compact-table" id="macroEventsTable">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Tipo</th>
+                      <th>Evento / Descrição</th>
+                      <th>Valor</th>
+                      <th>Delay (ms)</th>
+                      <th>Ações</th>
+                    </tr>
+                  </thead>
+                  <tbody id="macroEventsBody">
+                    <!-- Populated dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: PROTOCOLO HID & LOGS -->
+      <section class="tab-pane" id="tab-protocol">
+        <div class="card">
+          <div class="card-header">
+            <h2>Engenharia Reversa: Inspetor de Protocolo USB / HID</h2>
+            <button class="btn btn-secondary btn-sm" id="btnClearLogs">Limpar Log</button>
+          </div>
+          <div class="card-body">
+            <p class="description">
+              Visualização transparente dos pacotes HID binários de 65 bytes gerados e transmitidos para o mouse RS7 (Interface 2 / MI_02), incluindo cálculo do checksum em tempo real.
+            </p>
+
+            <div class="protocol-overview-grid">
+              <div class="spec-card">
+                <div class="spec-label">Vendor ID (USB)</div>
+                <div class="spec-val">0xA8A4</div>
+              </div>
+              <div class="spec-card">
+                <div class="spec-label">Vendor ID (2.4G)</div>
+                <div class="spec-val">0xA8A5</div>
+              </div>
+              <div class="spec-card">
+                <div class="spec-label">Product ID</div>
+                <div class="spec-val">0x2255</div>
+              </div>
+              <div class="spec-card">
+                <div class="spec-label">Tamanho do Buffer</div>
+                <div class="spec-val">65 Bytes (1B ID + 64B Payload)</div>
+              </div>
+              <div class="spec-card">
+                <div class="spec-label">Magic Header</div>
+                <div class="spec-val">0x55 (Host) / 0xAA (Mouse)</div>
+              </div>
+            </div>
+
+            <h3 class="mt-4">Último Pacote Transmitido ao Hardware:</h3>
+            <div class="packet-hex-box" id="lastPacketBox">
+              Aguardando transmissão...
+            </div>
+
+            <h3 class="mt-4">Registro de Eventos do Driver & Comunicação:</h3>
+            <div class="packet-log-box" id="protocolLogConsole">
+              [SYSTEM] Driver Mouse RS7 inicializado.<br/>
+              [HID] Buscando interfaces com VID 0xA8A4 / 0xA8A5 e PID 0x2255...<br/>
+              [DRIVER] Protocolo carregado com suporte a Windows, Linux e macOS.<br/>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: BACKUP & RESTAURAÇÃO -->
+      <section class="tab-pane" id="tab-settings">
+        <div class="grid-2col">
+          <!-- Backup Card -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Exportar e Importar Configurações</h2>
+            </div>
+            <div class="card-body">
+              <p class="description">
+                Exporte seu perfil ativo para arquivo XML (compatível nativamente com o software original RS7 1.2) ou arquivo JSON universal.
+              </p>
+
+              <div class="export-import-actions">
+                <div class="action-block">
+                  <h3>Exportar Configuração</h3>
+                  <div class="btn-group">
+                    <button class="btn btn-outline" id="btnExportXml">📄 Exportar Perfil (.xml)</button>
+                    <button class="btn btn-outline" id="btnExportJson">📦 Exportar Perfil (.json)</button>
+                  </div>
+                </div>
+
+                <div class="action-block mt-4">
+                  <h3>Importar Configuração</h3>
+                  <p class="description">Carregue um arquivo .xml ou .json para aplicar imediatamente ao mouse.</p>
+                  <input type="file" id="fileImportInput" accept=".xml,.json" style="display: none;" />
+                  <button class="btn btn-secondary" id="btnTriggerImport">📂 Selecionar Arquivo para Importar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Factory Reset Card -->
+          <div class="card">
+            <div class="card-header">
+              <h2>Restauração de Fábrica</h2>
+            </div>
+            <div class="card-body">
+              <div class="danger-zone">
+                <div class="danger-icon">⚠️</div>
+                <div class="danger-content">
+                  <h3>Restaurar Configurações de Fábrica</h3>
+                  <p>
+                    Esta operação transmitirá o comando de reinicialização (`0x55 0x55 0xAA ...`) para o mouse RS7 e apagará todas as personalizações locais de DPI, mapeamentos de botões e tempos de debounce, retornando o mouse ao estado padrão de fábrica.
+                  </p>
+                  <button class="btn btn-danger" id="btnFactoryReset">Restaurar Padrões de Fábrica</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Footer Status Bar -->
+    <footer class="app-footer">
+      <div class="footer-left">
+        <span class="status-indicator-light"></span>
+        <span id="footerStatusText">Sistema Pronto | Mouse RS7 Operacional</span>
+      </div>
+      <div class="footer-right">
+        <span>Framework Tauri 2.0 | Compatível com Windows, Linux & macOS</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toastNotification">Mensagem</div>
+
+  <script src="src/main.js"></script>
+</body>
+</html>
+
