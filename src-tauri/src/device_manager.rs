@@ -35,9 +35,28 @@ impl DeviceManager {
     pub fn new() -> Self {
         let hid_api = HidApi::new().ok();
         
-        let config_file_path = std::env::current_dir()
+        let config_file_path = {
+            let base_dir = std::env::var("APPDATA")
+                .map(PathBuf::from)
+                .or_else(|_| std::env::var("HOME").map(|h| PathBuf::from(h).join(".config")))
+                .unwrap_or_else(|_| std::env::temp_dir());
+            let app_dir = base_dir.join("MouseRS7");
+            let _ = fs::create_dir_all(&app_dir);
+            app_dir.join("mouse_rs7_profile.json")
+        };
+
+        // If config_file_path doesn't exist yet, but old local path exists in workspace, migrate and delete old
+        let old_local_path = std::env::current_dir()
             .unwrap_or_else(|_| PathBuf::from("."))
             .join("mouse_rs7_profile.json");
+        if !config_file_path.exists() && old_local_path.exists() {
+            if let Ok(content) = fs::read_to_string(&old_local_path) {
+                let _ = fs::write(&config_file_path, &content);
+            }
+            let _ = fs::remove_file(&old_local_path);
+        } else if old_local_path.exists() {
+            let _ = fs::remove_file(&old_local_path);
+        }
 
         // Load persisted profile or use default
         let loaded_profile = if config_file_path.exists() {
@@ -268,20 +287,18 @@ impl DeviceManager {
         std::thread::sleep(Duration::from_millis(20));
         let _ = dev.read_timeout(&mut ack, 100);
 
-        // 4. Send DPI Stages & Active Stage (Opcode 0x30 0xA5)
-        let dpi_pkt = build_dpi_packet(&profile.dpi_stages, profile.active_dpi_stage);
-        dev.write(&dpi_pkt).map_err(|e| format!("Falha ao enviar DPI: {}", e))?;
+        // 4. Send Unified DPI Stages, Colors & Sensor Settings (Opcode 0x0F 0xAE)
+        let dpi_sensor_pkt = build_dpi_and_sensor_packet(
+            &profile.dpi_stages,
+            profile.active_dpi_stage,
+            &profile.sensor,
+        );
+        dev.write(&dpi_sensor_pkt).map_err(|e| format!("Falha ao enviar DPI e Sensor: {}", e))?;
         std::thread::sleep(Duration::from_millis(20));
         let _ = dev.read_timeout(&mut ack, 100);
 
-        // 5. Send Active DPI confirmation (Opcode 0x21 0xA5)
-        let mut dpi_act_pkt = [0u8; PACKET_SIZE];
-        dpi_act_pkt[1] = 0x55;
-        dpi_act_pkt[2] = 0x21;
-        dpi_act_pkt[3] = 0xA5;
-        dpi_act_pkt[5] = 0x03;
-        dpi_act_pkt[8] = profile.active_dpi_stage.saturating_sub(1).clamp(0, 5);
-        finalize_packet(&mut dpi_act_pkt);
+        // 5. Send Active DPI Confirmation (Opcode 0x21 0xA5)
+        let dpi_act_pkt = build_active_dpi_packet(profile.active_dpi_stage);
         let _ = dev.write(&dpi_act_pkt);
         std::thread::sleep(Duration::from_millis(20));
         let _ = dev.read_timeout(&mut ack, 100);
@@ -289,12 +306,6 @@ impl DeviceManager {
         // 6. Send Button Mappings (Opcode 0x09 0xA5)
         let btn_pkt = build_button_mapping_packet(&profile.buttons);
         dev.write(&btn_pkt).map_err(|e| format!("Falha ao enviar Mapeamento de Botões: {}", e))?;
-        std::thread::sleep(Duration::from_millis(20));
-        let _ = dev.read_timeout(&mut ack, 100);
-
-        // 7. Send Sensor Settings (Opcode 0x0F 0xAE)
-        let sen_pkt = build_sensor_packet(&profile.sensor);
-        dev.write(&sen_pkt).map_err(|e| format!("Falha ao enviar Parâmetros do Sensor: {}", e))?;
         std::thread::sleep(Duration::from_millis(20));
         let _ = dev.read_timeout(&mut ack, 100);
 

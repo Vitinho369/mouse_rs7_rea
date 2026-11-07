@@ -183,33 +183,95 @@ pub fn build_sleep_packet(sleep_min: u8) -> [u8; PACKET_SIZE] {
     p
 }
 
-pub fn build_dpi_packet(stages: &[DpiStage], active_stage: u8) -> [u8; PACKET_SIZE] {
+pub fn build_dpi_and_sensor_packet(
+    stages: &[DpiStage],
+    active_stage: u8,
+    sensor: &SensorConfig,
+) -> [u8; PACKET_SIZE] {
     let mut p = [0u8; PACKET_SIZE];
     p[1] = 0x55;
-    p[2] = 0x30;
-    p[3] = 0xA5;
-    p[5] = 0x2E;
-    p[6] = 0x00;
+    p[2] = 0x0F;
+    p[3] = 0xAE;
+    p[5] = 0x0A; // Write / Set command code
+    p[6] = 0x2E; // Block length: 46 bytes (0x2E)
     p[7] = 0x00;
-    p[8] = active_stage.saturating_sub(1).clamp(0, 5); // 0-based active stage
 
-    // If stages are supplied, embed stage data starting from byte 9
-    for (i, stage) in stages.iter().take(6).enumerate() {
-        let offset = 9 + (i * 8);
-        if offset + 5 < PACKET_SIZE {
-            let dpi_val = (stage.dpi / 50) as u16;
-            p[offset] = (dpi_val & 0xFF) as u8;
-            p[offset + 1] = ((dpi_val >> 8) & 0xFF) as u8;
-            let (r, g, b) = parse_hex_color(&stage.color);
-            p[offset + 2] = r;
-            p[offset + 3] = g;
-            p[offset + 4] = b;
-            p[offset + 5] = if stage.enabled { 1 } else { 0 };
-        }
+    let active_idx = active_stage.saturating_sub(1).clamp(0, 5);
+    p[8] = active_idx;
+    p[9] = 0x00;
+    p[10] = 0x00;
+    p[11] = 0x00;
+    p[12] = 0x06; // Total stages = 6
+    p[13] = active_idx;
+
+    // Default DPI values if stages are empty
+    let default_dpis: [u16; 6] = [800, 1600, 3200, 6400, 12000, 26000];
+    let default_colors: [(u8, u8, u8); 6] = [
+        (255, 0, 0),     // Red
+        (0, 0, 255),     // Blue
+        (0, 255, 0),     // Green
+        (255, 255, 0),   // Yellow
+        (0, 255, 255),   // Cyan
+        (255, 0, 255),   // Magenta
+    ];
+
+    // Bytes 14..25: Raw 16-bit little-endian DPI values (NOT divided by 50!)
+    for i in 0..6 {
+        let dpi_val: u16 = if let Some(st) = stages.get(i) {
+            st.dpi.clamp(50, 26000) as u16
+        } else {
+            default_dpis[i]
+        };
+        let offset = 14 + (i * 2);
+        p[offset] = (dpi_val & 0xFF) as u8;
+        p[offset + 1] = ((dpi_val >> 8) & 0xFF) as u8;
     }
+
+    // Bytes 26..43: 6 RGB Colors (3 bytes per stage: R, G, B)
+    for i in 0..6 {
+        let (r, g, b) = if let Some(st) = stages.get(i) {
+            parse_hex_color(&st.color)
+        } else {
+            default_colors[i]
+        };
+        let offset = 26 + (i * 3);
+        p[offset] = r;
+        p[offset + 1] = g;
+        p[offset + 2] = b;
+    }
+
+    // Bytes 44..47: Sensor parameters
+    p[44] = if sensor.lod_high { 2 } else { 1 };
+    p[45] = if sensor.ripple_control { 1 } else { 0 };
+    p[46] = if sensor.angle_snap { 1 } else { 0 };
+    p[47] = if sensor.motion_sync { 1 } else { 0 };
 
     finalize_packet(&mut p);
     p
+}
+
+pub fn build_active_dpi_packet(active_stage: u8) -> [u8; PACKET_SIZE] {
+    let mut p = [0u8; PACKET_SIZE];
+    p[1] = 0x55;
+    p[2] = 0x21;
+    p[3] = 0xA5;
+    p[5] = 0x03;
+    p[6] = 0x00;
+    p[7] = 0x00;
+    p[8] = active_stage.saturating_sub(1).clamp(0, 5);
+    finalize_packet(&mut p);
+    p
+}
+
+#[allow(dead_code)]
+pub fn build_dpi_packet(stages: &[DpiStage], active_stage: u8) -> [u8; PACKET_SIZE] {
+    let dummy_sensor = SensorConfig {
+        lod_high: false,
+        ripple_control: false,
+        angle_snap: false,
+        motion_sync: true,
+    };
+    build_dpi_and_sensor_packet(stages, active_stage, &dummy_sensor)
 }
 
 pub fn build_button_mapping_packet(buttons: &[ButtonConfig]) -> [u8; PACKET_SIZE] {
@@ -265,6 +327,7 @@ pub fn build_button_mapping_packet(buttons: &[ButtonConfig]) -> [u8; PACKET_SIZE
     p
 }
 
+#[allow(dead_code)]
 pub fn build_sensor_packet(sensor: &SensorConfig) -> [u8; PACKET_SIZE] {
     let mut p = [0u8; PACKET_SIZE];
     p[1] = 0x55;

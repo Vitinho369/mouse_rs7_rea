@@ -581,6 +581,12 @@ function setupDpiControls() {
   const btnApplyDpi = document.getElementById("btnApplyDpiSettings");
   if (btnApplyDpi) {
     btnApplyDpi.addEventListener("click", async () => {
+      currentProfile.active_dpi_stage = currentEditingStage;
+      const stage = currentProfile.dpi_stages.find((s) => s.index === currentEditingStage);
+      if (stage) {
+        currentStatus.active_dpi = stage.dpi;
+        currentStatus.active_dpi_index = stage.index;
+      }
       await applyCurrentProfile();
     });
   }
