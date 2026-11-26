@@ -43,7 +43,8 @@ pub fn export_profile_to_xml(profile: &MouseProfile) -> Result<String, String> {
         item.push_attribute(("macro_type", type_str.as_str()));
         let val_str = btn.action_code.to_string();
         item.push_attribute(("macro_value", val_str.as_str()));
-        item.push_attribute(("macro_value2", "0"));
+        let extra_str = btn.extra_code.to_string();
+        item.push_attribute(("macro_value2", extra_str.as_str()));
         item.push_attribute(("macro_value3", "0"));
         item.push_attribute(("macro_desc", btn.description.as_str()));
         writer.write_event(Event::Empty(item)).map_err(|e| e.to_string())?;
@@ -110,6 +111,7 @@ pub fn import_profile_from_xml(xml: &str) -> Result<MouseProfile, String> {
                         let mut btn_id: Option<u8> = None;
                         let mut action_type: u8 = 1;
                         let mut action_code: u16 = 0;
+                        let mut extra_code: u16 = 0;
                         let mut desc = String::new();
 
                         for attr in e.attributes().flatten() {
@@ -119,6 +121,7 @@ pub fn import_profile_from_xml(xml: &str) -> Result<MouseProfile, String> {
                                 "key_code" => btn_id = val.parse().ok(),
                                 "macro_type" => action_type = val.parse().unwrap_or(1),
                                 "macro_value" => action_code = val.parse().unwrap_or(0),
+                                "macro_value2" => extra_code = val.parse().unwrap_or(0),
                                 "macro_desc" => desc = val.to_string(),
                                 _ => {}
                             }
@@ -128,6 +131,7 @@ pub fn import_profile_from_xml(xml: &str) -> Result<MouseProfile, String> {
                             if let Some(btn) = profile.buttons.iter_mut().find(|b| b.id == id) {
                                 btn.action_type = action_type;
                                 btn.action_code = action_code;
+                                btn.extra_code = extra_code;
                                 if !desc.is_empty() {
                                     btn.description = desc;
                                 }
@@ -147,7 +151,7 @@ pub fn import_profile_from_xml(xml: &str) -> Result<MouseProfile, String> {
                         let stage_idx_str = String::from_utf8_lossy(&name[3..]);
                         if let Ok(idx) = stage_idx_str.parse::<usize>() {
                             if idx >= 1 && idx <= 6 {
-                                let mut dpi = 800;
+                                let mut dpi = 400;
                                 let mut color = "#FF0000".to_string();
                                 let mut enabled = true;
 
@@ -155,7 +159,7 @@ pub fn import_profile_from_xml(xml: &str) -> Result<MouseProfile, String> {
                                     let key = String::from_utf8_lossy(attr.key.as_ref());
                                     let val = String::from_utf8_lossy(&attr.value);
                                     match key.as_ref() {
-                                        "value" => dpi = val.parse().unwrap_or(800),
+                                        "value" => dpi = val.parse().unwrap_or(400),
                                         "color" => color = val.to_string(),
                                         "enabled" => enabled = val != "0",
                                         _ => {}
@@ -328,8 +332,8 @@ mod tests {
         assert_eq!(imported.debounce_time_ms, 4);
         assert_eq!(imported.report_rate_hz, 1000);
         assert_eq!(imported.buttons.len(), profile.buttons.len());
-        assert_eq!(imported.dpi_stages[0].dpi, 800);
-        assert_eq!(imported.dpi_stages[1].dpi, 1600);
+        assert_eq!(imported.dpi_stages[0].dpi, 400);
+        assert_eq!(imported.dpi_stages[1].dpi, 1200);
     }
 
     #[test]

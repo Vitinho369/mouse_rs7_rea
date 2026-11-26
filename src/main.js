@@ -33,7 +33,7 @@ let currentStatus = {
   is_charging: false,
   firmware_version: "--",
   receiver_version: "--",
-  active_dpi: 1600,
+  active_dpi: 1200,
   active_dpi_index: 2,
   report_rate_hz: 1000,
   debounce_time_ms: 4,
@@ -47,22 +47,22 @@ let currentProfile = {
   report_rate_hz: 1000,
   active_dpi_stage: 2,
   dpi_stages: [
-    { index: 1, dpi: 800, color: "#FF0000", enabled: true },
-    { index: 2, dpi: 1600, color: "#0000FF", enabled: true },
-    { index: 3, dpi: 3200, color: "#00FF00", enabled: true },
-    { index: 4, dpi: 6400, color: "#FFFF00", enabled: true },
-    { index: 5, dpi: 12000, color: "#00FFFF", enabled: true },
-    { index: 6, dpi: 26000, color: "#FF00FF", enabled: true },
+    { index: 1, dpi: 400, color: "#FF0000", enabled: true },
+    { index: 2, dpi: 1200, color: "#0000FF", enabled: true },
+    { index: 3, dpi: 4800, color: "#00FF00", enabled: true },
+    { index: 4, dpi: 9600, color: "#FFFF00", enabled: true },
+    { index: 5, dpi: 18000, color: "#00FFFF", enabled: true },
+    { index: 6, dpi: 24000, color: "#FF00FF", enabled: true },
   ],
   buttons: [
-    { id: 1, name: "Botão 1", action_type: 1, action_code: 0x0120, description: "Clique Esquerdo" },
-    { id: 2, name: "Botão 2", action_type: 1, action_code: 0x0220, description: "Clique Direito" },
-    { id: 3, name: "Botão 3", action_type: 1, action_code: 0x0420, description: "Clique Central" },
-    { id: 4, name: "Botão 4", action_type: 1, action_code: 0x0820, description: "Avançar" },
-    { id: 5, name: "Botão 5", action_type: 1, action_code: 0x1020, description: "Voltar" },
-    { id: 6, name: "Botão 6", action_type: 2, action_code: 0x5521, description: "Ciclar DPI" },
-    { id: 7, name: "Botão 7", action_type: 3, action_code: 0x0321, description: "Ciclar Taxa de Relatório" },
-    { id: 8, name: "Botão 8", action_type: 4, action_code: 0x0000, description: "Troca de Perfil" },
+    { id: 1, name: "Botão 1", action_type: 1, action_code: 0x0120, extra_code: 0, macro_id: null, description: "Clique Esquerdo" },
+    { id: 2, name: "Botão 2", action_type: 1, action_code: 0x0220, extra_code: 0, macro_id: null, description: "Clique Direito" },
+    { id: 3, name: "Botão 3", action_type: 1, action_code: 0x0420, extra_code: 0, macro_id: null, description: "Clique Central" },
+    { id: 4, name: "Botão 4", action_type: 1, action_code: 0x1020, extra_code: 0, macro_id: null, description: "Avançar" },
+    { id: 5, name: "Botão 5", action_type: 1, action_code: 0x0820, extra_code: 0, macro_id: null, description: "Voltar" },
+    { id: 6, name: "Botão 6", action_type: 2, action_code: 0x5521, extra_code: 0, macro_id: null, description: "Ciclar DPI" },
+    { id: 7, name: "Botão 7", action_type: 2, action_code: 0x3821, extra_code: 0x0100, macro_id: null, description: "Rolar para Cima (Scroll Up)" },
+    { id: 8, name: "Botão 8", action_type: 2, action_code: 0x3821, extra_code: 0xFF00, macro_id: null, description: "Rolar para Baixo (Scroll Down)" },
   ],
   sensor: {
     lod_high: false,
@@ -101,11 +101,13 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  await setupEventListener();
+  const hasEventListener = await setupEventListener();
   await loadInitialState();
 
-  // Reactive periodic poll every 1.5s
-  setInterval(pollDeviceStatus, 1500);
+  // Fallback polling when Tauri backend push events are unavailable (e.g. browser preview)
+  if (!hasEventListener) {
+    setInterval(pollDeviceStatus, 1500);
+  }
 });
 
 async function setupEventListener() {
@@ -117,10 +119,12 @@ async function setupEventListener() {
         }
       });
       console.log("[TAURI] Ouvinte de eventos registrado com sucesso.");
+      return true;
     } catch (e) {
       console.warn("[TAURI] Falha ao registrar ouvinte de eventos:", e);
     }
   }
+  return false;
 }
 
 async function loadInitialState() {
@@ -139,6 +143,8 @@ async function loadInitialState() {
 
 function applyDeviceStatus(status) {
   const prevConnected = currentStatus.is_connected;
+  const prevCharging = currentStatus.is_charging;
+  const prevBattery = currentStatus.battery_percentage;
   currentStatus = status;
   updateHeaderWidget();
   updateOverviewTab();
@@ -147,11 +153,16 @@ function applyDeviceStatus(status) {
   if (prevConnected !== status.is_connected) {
     if (status.is_connected) {
       showToast(`Mouse RS7 conectado via ${status.connection_name}!`);
-      logProtocol(`[HARDWARE CONECTADO] ${status.connection_name} | Bateria: ${status.battery_percentage}% | FW: ${status.firmware_version}`);
+      logProtocol(`[HARDWARE CONECTADO] ${status.connection_name} | Bateria: ${status.battery_percentage}% | Carregando: ${status.is_charging ? "Sim" : "Não"} | FW: ${status.firmware_version}`);
     } else {
       showToast("Mouse RS7 desconectado.");
       logProtocol(`[HARDWARE DESCONECTADO] Dispositivo desconectado.`);
     }
+  } else if (
+    status.is_connected &&
+    (prevCharging !== status.is_charging || prevBattery !== status.battery_percentage)
+  ) {
+    logProtocol(`[BATERIA] Nível: ${status.battery_percentage}% | Carregamento: ${status.is_charging ? "Ativo" : "Inativo"}`);
   }
 }
 
@@ -226,27 +237,52 @@ function updateHeaderWidget() {
 
   // Battery representation
   const batteryBody = batteryWidget.querySelector(".battery-body");
+  const gaugePct = document.getElementById("gaugePct");
+  const gaugeStatus = document.getElementById("gaugeStatusText");
+  const batteryBarProgress = document.getElementById("batteryBarProgress");
+
   if (currentStatus.is_connected) {
-    const pct = currentStatus.battery_percentage;
+    const pct = Math.max(0, Math.min(100, currentStatus.battery_percentage));
+    let fillGradient;
+    let levelColor;
+    if (pct > 50) {
+      fillGradient = "linear-gradient(90deg, #00ff88, #20c997)";
+      levelColor = "var(--accent-green)";
+    } else if (pct > 20) {
+      fillGradient = "linear-gradient(90deg, #ffb703, #fb8500)";
+      levelColor = "var(--accent-yellow)";
+    } else {
+      fillGradient = "linear-gradient(90deg, #ff3366, #d90429)";
+      levelColor = "var(--accent-red)";
+    }
+
     batteryPercent.textContent = `${pct}%`;
     batteryFill.style.width = `${pct}%`;
-
-    if (pct > 50) {
-      batteryFill.style.background = "linear-gradient(90deg, #00ff88, #20c997)";
-    } else if (pct > 20) {
-      batteryFill.style.background = "linear-gradient(90deg, #ffb703, #fb8500)";
-    } else {
-      batteryFill.style.background = "linear-gradient(90deg, #ff3366, #d90429)";
-    }
+    batteryFill.style.background = fillGradient;
 
     if (currentStatus.is_charging) {
       chargeIcon.style.display = "block";
       batteryBody.classList.add("charging");
-      batteryStatusSub.textContent = "Carregando...";
+      batteryStatusSub.textContent = pct >= 100 ? "Carga Completa" : "Carregando...";
     } else {
       chargeIcon.style.display = "none";
       batteryBody.classList.remove("charging");
-      batteryStatusSub.textContent = "Bateria Normal";
+      batteryStatusSub.textContent = pct <= 20 ? "Bateria Baixa" : "Em Bateria";
+    }
+
+    if (gaugePct) {
+      gaugePct.textContent = `${pct}%`;
+      gaugePct.style.color = levelColor;
+    }
+    if (gaugeStatus) {
+      gaugeStatus.textContent = currentStatus.is_charging
+        ? (pct >= 100 ? "Carga Completa (USB)" : "Carregando via USB")
+        : "Operando em Bateria";
+    }
+    if (batteryBarProgress) {
+      batteryBarProgress.style.width = `${pct}%`;
+      batteryBarProgress.style.background = fillGradient;
+      batteryBarProgress.classList.toggle("charging", Boolean(currentStatus.is_charging));
     }
   } else {
     // Reactive: Disconnected mouse clears fixed values
@@ -255,22 +291,16 @@ function updateHeaderWidget() {
     chargeIcon.style.display = "none";
     batteryBody.classList.remove("charging");
     batteryStatusSub.textContent = "Desconectado";
-  }
 
-  // Circular gauge and horizontal bar on Tab 1
-  const gaugePct = document.getElementById("gaugePct");
-  const gaugeStatus = document.getElementById("gaugeStatusText");
-  const batteryBarProgress = document.getElementById("batteryBarProgress");
-
-  if (currentStatus.is_connected) {
-    const pct = currentStatus.battery_percentage;
-    if (gaugePct) gaugePct.textContent = `${pct}%`;
-    if (gaugeStatus) gaugeStatus.textContent = currentStatus.is_charging ? "Carregando via USB" : "Operando em Bateria";
-    if (batteryBarProgress) batteryBarProgress.style.width = `${pct}%`;
-  } else {
-    if (gaugePct) gaugePct.textContent = "--%";
+    if (gaugePct) {
+      gaugePct.textContent = "--%";
+      gaugePct.style.color = "var(--text-muted)";
+    }
     if (gaugeStatus) gaugeStatus.textContent = "Dispositivo Desconectado";
-    if (batteryBarProgress) batteryBarProgress.style.width = "0%";
+    if (batteryBarProgress) {
+      batteryBarProgress.style.width = "0%";
+      batteryBarProgress.classList.remove("charging");
+    }
   }
 }
 
@@ -279,12 +309,17 @@ function updateOverviewTab() {
     ? currentStatus.connection_name 
     : "Desconectado";
 
+  const pct = Math.max(0, Math.min(100, currentStatus.battery_percentage));
+  const batteryDetail = currentStatus.is_charging
+    ? (pct >= 100 ? "Carga Completa" : "Carregando")
+    : (pct <= 20 ? "Bateria Baixa" : "Em Bateria");
+
   document.getElementById("infoBattery").textContent = currentStatus.is_connected
-    ? `${currentStatus.battery_percentage}% (${currentStatus.is_charging ? "Carregando" : "Autonomia Normal"})`
+    ? `${pct}% (${batteryDetail})`
     : "Indisponível (Desconectado)";
 
   document.getElementById("infoCharging").textContent = currentStatus.is_connected
-    ? (currentStatus.is_charging ? "Sim (Cabo Conectado)" : "Não (Bateria)")
+    ? (currentStatus.is_charging ? "Sim (Cabo USB)" : "Não (Bateria)")
     : "Não";
 
   document.getElementById("infoActiveDpi").textContent = currentStatus.is_connected
@@ -370,6 +405,70 @@ function updateDpiTab() {
   document.getElementById("chkAngleSnap").checked = currentProfile.sensor.angle_snap;
 }
 
+function buttonToCanonicalCode(btn) {
+  if (btn.macro_id || btn.action_type === 5) return "macro";
+  const code = btn.action_code || 0;
+  const extra = btn.extra_code || 0;
+  const key = `${code.toString(16).padStart(4, "0")}_${extra.toString(16).padStart(4, "0")}`;
+  const legacyMap = {
+    "0120_0000": "0x20010000", "2001_0000": "0x20010000",
+    "0220_0000": "0x20020000", "2002_0000": "0x20020000",
+    "0420_0000": "0x20040000", "2004_0000": "0x20040000",
+    "0820_0000": "0x20080000", "2008_0000": "0x20080000",
+    "1020_0000": "0x20100000", "2010_0000": "0x20100000",
+    "2020_0000": "0x20010200", "0120_0200": "0x20010200",
+    "5521_0000": "0x21550000", "2155_0000": "0x21550000",
+    "3821_0100": "0x21380100", "2138_0100": "0x21380100",
+    "3821_ff00": "0x2138FF00", "2138_ff00": "0x2138FF00",
+    "0121_0000": "0xF0010100", "01f0_0100": "0xF0010100",
+    "0221_0000": "0xF0010200", "01f0_0200": "0xF0010200",
+    "0321_0000": "0xF0020300", "02f0_0300": "0xF0020300",
+    "aa21_0000": "0x21AA0000", "21aa_0000": "0x21AA0000",
+    "0421_0000": "0x21610000", "6121_0000": "0x21610000", "2161_0000": "0x21610000",
+    "0521_0000": "0x21620000", "6221_0000": "0x21620000", "2162_0000": "0x21620000",
+    "0124_0000": "0x30E90000", "e930_0000": "0x30E90000",
+    "0224_0000": "0x30EA0000", "ea30_0000": "0x30EA0000",
+    "0324_0000": "0x30E20000", "e230_0000": "0x30E20000",
+    "0424_0000": "0x30CD0000", "cd30_0000": "0x30CD0000",
+    "0524_0000": "0x30B50000", "b530_0000": "0x30B50000",
+    "0624_0000": "0x30B60000", "b630_0000": "0x30B60000",
+    "0000_0000": "0x00000000",
+  };
+  if (legacyMap[key]) return legacyMap[key];
+
+  const lo = code & 0xFF;
+  const hi = (code >> 8) & 0xFF;
+  const isPrefix = [0x20, 0x21, 0x30, 0x10, 0x50, 0x70, 0xF0].includes(lo);
+  const b0 = isPrefix ? lo : hi;
+  const b1 = isPrefix ? hi : lo;
+  const b2 = (extra >> 8) & 0xFF;
+  const b3 = extra & 0xFF;
+  const val32 = ((b0 << 24) | (b1 << 16) | (b2 << 8) | b3) >>> 0;
+  return `0x${val32.toString(16).padStart(8, "0").toUpperCase()}`;
+}
+
+function populateMacroAssignSelect(selectedMacroId) {
+  const macroSelect = document.getElementById("macroAssignSelect");
+  if (!macroSelect) return;
+  macroSelect.innerHTML = "";
+  if (macrosList.length === 0) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "Nenhuma macro cadastrada";
+    macroSelect.appendChild(opt);
+    return;
+  }
+  macrosList.forEach((m) => {
+    const opt = document.createElement("option");
+    opt.value = m.id;
+    opt.textContent = m.name;
+    macroSelect.appendChild(opt);
+  });
+  if (selectedMacroId && macrosList.some((m) => m.id === selectedMacroId)) {
+    macroSelect.value = selectedMacroId;
+  }
+}
+
 function updateButtonsTab() {
   // Update pin active state
   document.querySelectorAll(".btn-pin").forEach((pin) => {
@@ -383,10 +482,20 @@ function updateButtonsTab() {
 
   const btn = currentProfile.buttons.find((b) => b.id === currentEditingButton) || currentProfile.buttons[0];
   document.getElementById("btnEditorTitle").textContent = `Configuração: ${btn.name} (${btn.description})`;
-  
-  const hexCode = `0x${btn.action_code.toString(16).padStart(4, "0")}`;
+
+  const canonical = buttonToCanonicalCode(btn);
   const select = document.getElementById("btnActionTypeSelect");
-  select.value = hexCode;
+  select.value = canonical;
+  if (select.selectedIndex === -1) {
+    select.value = "0x00000000";
+  }
+
+  const macroGroup = document.getElementById("macroAssignGroup");
+  if (macroGroup) {
+    const isMacro = canonical === "macro";
+    macroGroup.style.display = isMacro ? "block" : "none";
+    populateMacroAssignSelect(btn.macro_id);
+  }
 
   // Left click lock warning
   const lockNotice = document.getElementById("leftBtnLockNotice");
@@ -396,16 +505,20 @@ function updateButtonsTab() {
   const tbody = document.getElementById("buttonsTableBody");
   tbody.innerHTML = "";
   currentProfile.buttons.forEach((b) => {
+    const pin = document.querySelector(`.btn-pin[data-id="${b.id}"]`);
+    if (pin) pin.title = `${b.name}: ${b.description}`;
+
     const tr = document.createElement("tr");
     tr.style.cursor = "pointer";
     if (b.id === currentEditingButton) {
       tr.style.background = "rgba(0, 210, 255, 0.1)";
     }
+    const codeLabel = buttonToCanonicalCode(b);
     tr.innerHTML = `
       <td><strong>${b.id}</strong></td>
       <td>${b.name}</td>
       <td>${b.description}</td>
-      <td><code>0x${b.action_code.toString(16).padStart(4, "0").toUpperCase()}</code></td>
+      <td><code>${codeLabel === "macro" ? "MACRO" : codeLabel}</code></td>
     `;
     tr.addEventListener("click", () => {
       currentEditingButton = b.id;
@@ -507,13 +620,24 @@ function setupDpiControls() {
   const colorHex = document.getElementById("dpiColorHex");
 
   slider.addEventListener("input", (e) => {
-    const val = parseInt(e.target.value);
+    const val = parseInt(e.target.value, 10);
+    if (!Number.isFinite(val)) return;
     num.value = val;
     updateStageDpi(val);
   });
 
+  num.addEventListener("input", (e) => {
+    const raw = parseInt(e.target.value, 10);
+    if (!Number.isFinite(raw) || raw < 50 || raw > 26000) return;
+    slider.value = raw;
+    updateStageDpi(raw, false);
+  });
+
   num.addEventListener("change", (e) => {
-    let val = parseInt(e.target.value);
+    const currentStage = currentProfile.dpi_stages.find((s) => s.index === currentEditingStage);
+    const fallback = currentStage ? currentStage.dpi : 1200;
+    let val = parseInt(e.target.value, 10);
+    if (!Number.isFinite(val)) val = fallback;
     val = Math.max(50, Math.min(26000, val));
     slider.value = val;
     num.value = val;
@@ -565,6 +689,7 @@ function setupDpiControls() {
   const btnActiveDpi = document.getElementById("btnSetActiveDpiStage");
   if (btnActiveDpi) {
     btnActiveDpi.addEventListener("click", async () => {
+      commitDpiNumberInput();
       currentProfile.active_dpi_stage = currentEditingStage;
       const stage = currentProfile.dpi_stages.find((s) => s.index === currentEditingStage);
       if (stage) {
@@ -581,6 +706,7 @@ function setupDpiControls() {
   const btnApplyDpi = document.getElementById("btnApplyDpiSettings");
   if (btnApplyDpi) {
     btnApplyDpi.addEventListener("click", async () => {
+      commitDpiNumberInput();
       currentProfile.active_dpi_stage = currentEditingStage;
       const stage = currentProfile.dpi_stages.find((s) => s.index === currentEditingStage);
       if (stage) {
@@ -592,7 +718,80 @@ function setupDpiControls() {
   }
 }
 
+function commitDpiNumberInput() {
+  const num = document.getElementById("dpiNumberInput");
+  const slider = document.getElementById("dpiSlider");
+  if (!num) return;
+  const stage = currentProfile.dpi_stages.find((s) => s.index === currentEditingStage);
+  const fallback = stage ? stage.dpi : 1200;
+  let val = parseInt(num.value, 10);
+  if (!Number.isFinite(val)) val = fallback;
+  val = Math.max(50, Math.min(26000, val));
+  num.value = val;
+  if (slider) slider.value = val;
+  if (stage) {
+    stage.dpi = val;
+    if (stage.index === currentProfile.active_dpi_stage) {
+      currentStatus.active_dpi = val;
+    }
+  }
+}
+
+function applySelectedActionToEditingButton(confirmLeftLock = false) {
+  const select = document.getElementById("btnActionTypeSelect");
+  if (!select) return true;
+  const val = select.value;
+  const btn = currentProfile.buttons.find((b) => b.id === currentEditingButton);
+  if (!btn) return true;
+
+  if (confirmLeftLock && btn.id === 1 && val !== "0x20010000") {
+    const hasOtherLeftClick = currentProfile.buttons.some(
+      (b) => b.id !== 1 && buttonToCanonicalCode(b) === "0x20010000"
+    );
+    if (!hasOtherLeftClick) {
+      const ok = confirm(
+        "Atenção: você está alterando o Clique Esquerdo principal (Botão 1) sem outro botão atribuído ao Clique Esquerdo. Deseja continuar?"
+      );
+      if (!ok) {
+        updateButtonsTab();
+        return false;
+      }
+    }
+  }
+
+  if (val === "macro") {
+    const macroSelect = document.getElementById("macroAssignSelect");
+    const macroId = macroSelect ? macroSelect.value : "";
+    const macroObj = macrosList.find((m) => m.id === macroId);
+    if (!macroObj) {
+      if (confirmLeftLock) showToast("Crie ou selecione uma macro válida antes de salvar.");
+      return false;
+    }
+    btn.action_type = 5;
+    btn.action_code = 0x0000;
+    btn.extra_code = 0;
+    btn.macro_id = macroObj.id;
+    btn.description = `Macro: ${macroObj.name}`;
+  } else {
+    const raw32 = parseInt(val, 16) >>> 0;
+    const b0 = (raw32 >>> 24) & 0xFF;
+    const b1 = (raw32 >>> 16) & 0xFF;
+    const b2 = (raw32 >>> 8) & 0xFF;
+    const b3 = raw32 & 0xFF;
+    btn.action_code = ((b1 << 8) | b0) & 0xFFFF;
+    btn.extra_code = ((b2 << 8) | b3) & 0xFFFF;
+    btn.macro_id = null;
+    btn.action_type = b0 === 0x20 ? 1 : b0 === 0x21 ? 2 : b0 === 0x30 ? 4 : b0 === 0x00 ? 0 : 3;
+    const selectedOpt = select.options[select.selectedIndex];
+    btn.description = selectedOpt ? selectedOpt.text : btn.description;
+  }
+
+  return true;
+}
+
 async function applyCurrentProfile() {
+  commitDpiNumberInput();
+  if (!applySelectedActionToEditingButton(true)) return;
   try {
     const res = await invoke("apply_profile", { profile: currentProfile });
     showToast(res || "Configurações gravadas com sucesso no hardware!");
@@ -608,14 +807,22 @@ async function applyCurrentProfile() {
   }
 }
 
-function updateStageDpi(dpiVal) {
+function updateStageDpi(dpiVal, refreshEditor = true) {
   const stage = currentProfile.dpi_stages.find((s) => s.index === currentEditingStage);
   if (stage) {
     stage.dpi = dpiVal;
     if (stage.index === currentProfile.active_dpi_stage) {
       currentStatus.active_dpi = dpiVal;
     }
-    updateDpiTab();
+    if (refreshEditor) {
+      updateDpiTab();
+    } else {
+      const stageVals = document.querySelectorAll("#dpiStagesList .dpi-stage-item .stage-val");
+      const idx = currentProfile.dpi_stages.findIndex((s) => s.index === currentEditingStage);
+      if (idx >= 0 && stageVals[idx]) {
+        stageVals[idx].textContent = `${dpiVal} DPI`;
+      }
+    }
   }
 }
 
@@ -627,22 +834,55 @@ function setupButtonControls() {
     });
   });
 
-  document.getElementById("btnSaveMapping").addEventListener("click", async () => {
-    const select = document.getElementById("btnActionTypeSelect");
-    const code = parseInt(select.value);
-    const desc = select.options[select.selectedIndex].text;
+  const select = document.getElementById("btnActionTypeSelect");
+  const macroGroup = document.getElementById("macroAssignGroup");
+  const macroSelect = document.getElementById("macroAssignSelect");
+  if (select && macroGroup) {
+    select.addEventListener("change", () => {
+      const isMacro = select.value === "macro";
+      macroGroup.style.display = isMacro ? "block" : "none";
+      if (isMacro) {
+        const btn = currentProfile.buttons.find((b) => b.id === currentEditingButton);
+        populateMacroAssignSelect(btn ? btn.macro_id : null);
+      }
+      if (currentEditingButton !== 1 || select.value === "0x20010000") {
+        applySelectedActionToEditingButton(false);
+        updateButtonsTab();
+      }
+    });
+  }
+  if (macroSelect) {
+    macroSelect.addEventListener("change", () => {
+      if (select && select.value === "macro") {
+        applySelectedActionToEditingButton(false);
+        updateButtonsTab();
+      }
+    });
+  }
 
+  document.getElementById("btnSaveMapping").addEventListener("click", async () => {
     const btn = currentProfile.buttons.find((b) => b.id === currentEditingButton);
-    if (btn) {
-      btn.action_code = code;
-      btn.description = desc;
-      const highByte = (code >> 8) & 0xFF;
-      btn.action_type = highByte === 0x20 ? 1 : highByte === 0x21 ? 2 : highByte === 0x24 ? 4 : 3;
-      showToast(`${btn.name} configurado para "${desc}"`);
+    if (!btn) return;
+    await applyCurrentProfile();
+  });
+
+  const btnResetButtons = document.getElementById("btnResetButtons");
+  if (btnResetButtons) {
+    btnResetButtons.addEventListener("click", async () => {
+      currentProfile.buttons = [
+        { id: 1, name: "Botão 1", action_type: 1, action_code: 0x0120, extra_code: 0, macro_id: null, description: "Clique Esquerdo" },
+        { id: 2, name: "Botão 2", action_type: 1, action_code: 0x0220, extra_code: 0, macro_id: null, description: "Clique Direito" },
+        { id: 3, name: "Botão 3", action_type: 1, action_code: 0x0420, extra_code: 0, macro_id: null, description: "Clique Central" },
+        { id: 4, name: "Botão 4", action_type: 1, action_code: 0x1020, extra_code: 0, macro_id: null, description: "Avançar" },
+        { id: 5, name: "Botão 5", action_type: 1, action_code: 0x0820, extra_code: 0, macro_id: null, description: "Voltar" },
+        { id: 6, name: "Botão 6", action_type: 2, action_code: 0x5521, extra_code: 0, macro_id: null, description: "Ciclar DPI" },
+        { id: 7, name: "Botão 7", action_type: 2, action_code: 0x3821, extra_code: 0x0100, macro_id: null, description: "Rolar para Cima (Scroll Up)" },
+        { id: 8, name: "Botão 8", action_type: 2, action_code: 0x3821, extra_code: 0xFF00, macro_id: null, description: "Rolar para Baixo (Scroll Down)" },
+      ];
       updateButtonsTab();
       await applyCurrentProfile();
-    }
-  });
+    });
+  }
 }
 
 function setupMacroControls() {

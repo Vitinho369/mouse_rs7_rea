@@ -21,17 +21,17 @@
       <!-- Live Connection & Battery Widget -->
       <div class="header-status-widget">
         <!-- Connection Badge -->
-        <div class="status-badge" id="connBadge" title="Clique para alternar modo de teste">
-          <span class="status-dot online" id="connDot"></span>
-          <span class="status-icon" id="connIcon">📶</span>
-          <span class="status-text" id="connName">2.4 GHz</span>
+        <div class="status-badge" id="connBadge" title="Status da conexão do dispositivo">
+          <span class="status-dot offline" id="connDot"></span>
+          <span class="status-icon" id="connIcon">❌</span>
+          <span class="status-text" id="connName">Desconectado</span>
         </div>
 
         <!-- Battery Widget -->
         <div class="battery-widget" id="batteryWidget" title="Estado da Bateria">
           <div class="battery-icon-container">
             <div class="battery-body">
-              <div class="battery-fill" id="batteryFill" style="width: 85%;"></div>
+              <div class="battery-fill" id="batteryFill" style="width: 0%;"></div>
               <span class="charge-indicator" id="chargeIcon">⚡</span>
             </div>
             <div class="battery-tip"></div>
@@ -105,11 +105,11 @@
                 <div class="mouse-quick-info">
                   <div class="info-row">
                     <span class="label">Conexão Atual:</span>
-                    <strong class="val highlight" id="infoConn">2.4 GHz Sem Fio</strong>
+                    <strong class="val highlight" id="infoConn">Desconectado</strong>
                   </div>
                   <div class="info-row">
                     <span class="label">Nível de Bateria:</span>
-                    <strong class="val" id="infoBattery">85% (Autonomia ~45h)</strong>
+                    <strong class="val" id="infoBattery">--%</strong>
                   </div>
                   <div class="info-row">
                     <span class="label">Carregamento:</span>
@@ -117,7 +117,7 @@
                   </div>
                   <div class="info-row">
                     <span class="label">DPI Ativo:</span>
-                    <strong class="val highlight" id="infoActiveDpi">1600 DPI</strong>
+                    <strong class="val highlight" id="infoActiveDpi">1200 DPI</strong>
                   </div>
                   <div class="info-row">
                     <span class="label">Taxa de Relatório:</span>
@@ -209,9 +209,9 @@
               <div class="dpi-selected-editor" id="dpiEditorBox">
                 <h3>Ajustar Estágio Selecionado: <span id="currentEditingStageText">Estágio 2</span></h3>
                 <div class="slider-control">
-                  <input type="range" id="dpiSlider" min="50" max="26000" step="50" value="1600" />
+                  <input type="range" id="dpiSlider" min="50" max="26000" step="50" value="1200" />
                   <div class="slider-inputs">
-                    <input type="number" id="dpiNumberInput" min="50" max="26000" step="50" value="1600" class="input-field" />
+                    <input type="number" id="dpiNumberInput" min="50" max="26000" step="1" value="1200" class="input-field" />
                     <span>DPI</span>
                   </div>
                 </div>
@@ -329,8 +329,8 @@
                 <div class="btn-pin pin-4" data-id="4" title="Botão 4: Avançar (Lateral)">4</div>
                 <div class="btn-pin pin-5" data-id="5" title="Botão 5: Voltar (Lateral)">5</div>
                 <div class="btn-pin pin-6" data-id="6" title="Botão 6: Ciclar DPI">6</div>
-                <div class="btn-pin pin-7" data-id="7" title="Botão 7: Taxa de Relatório">7</div>
-                <div class="btn-pin pin-8" data-id="8" title="Botão 8: Troca de Perfil">8</div>
+                <div class="btn-pin pin-7" data-id="7" title="Botão 7: Rolar para Cima (Scroll Up)">7</div>
+                <div class="btn-pin pin-8" data-id="8" title="Botão 8: Rolar para Baixo (Scroll Down)">8</div>
               </div>
             </div>
           </div>
@@ -339,45 +339,51 @@
           <div class="card">
             <div class="card-header">
               <h2 id="btnEditorTitle">Configuração: Botão 1</h2>
+              <button class="btn btn-secondary btn-sm" id="btnResetButtons">↺ Padrão</button>
             </div>
             <div class="card-body">
               <div class="btn-config-editor">
                 <div class="form-group">
                   <label>Função Selecionada:</label>
                   <select id="btnActionTypeSelect" class="select-field">
-                    <optgroup label="Cliques do Mouse">
-                      <option value="0x0120">Clique Esquerdo</option>
-                      <option value="0x0220">Clique Direito</option>
-                      <option value="0x0420">Clique Central (Scroll)</option>
-                      <option value="0x0820">Avançar (Lateral Frente)</option>
-                      <option value="0x1020">Voltar (Lateral Trás)</option>
-                      <option value="0x2020">Duplo Clique</option>
+                    <optgroup label="Cliques & Scroll do Mouse">
+                      <option value="0x20010000">Clique Esquerdo</option>
+                      <option value="0x20020000">Clique Direito</option>
+                      <option value="0x20040000">Clique Central (Scroll)</option>
+                      <option value="0x20100000">Avançar (Lateral Frente)</option>
+                      <option value="0x20080000">Voltar (Lateral Trás)</option>
+                      <option value="0x20010200">Duplo Clique</option>
+                      <option value="0x21380100">Rolar para Cima (Scroll Up)</option>
+                      <option value="0x2138FF00">Rolar para Baixo (Scroll Down)</option>
                     </optgroup>
                     <optgroup label="Controles de DPI">
-                      <option value="0x5521">Ciclar DPI (Loop)</option>
-                      <option value="0x0121">DPI +</option>
-                      <option value="0x0221">DPI -</option>
+                      <option value="0x21550000">Ciclar DPI (Loop)</option>
+                      <option value="0xF0010100">DPI +</option>
+                      <option value="0xF0010200">DPI -</option>
                     </optgroup>
-                    <optgroup label="Controles de Taxa">
-                      <option value="0x0321">Ciclar Taxa de Relatório</option>
+                    <optgroup label="Controles de Taxa & Iluminação">
+                      <option value="0xF0020300">Ciclar Taxa de Relatório</option>
+                      <option value="0xF0020100">Taxa de Relatório +</option>
+                      <option value="0xF0020200">Taxa de Relatório -</option>
+                      <option value="0x21AA0000">Ciclar Iluminação RGB</option>
                     </optgroup>
                     <optgroup label="Gamer Especial">
-                      <option value="0x0421">Tecla de Disparo Rápido (Fire Key)</option>
-                      <option value="0x0521">Tecla de Precisão (Aim / Sniper Key)</option>
+                      <option value="0x21610000">Tecla de Disparo Rápido (Fire Key)</option>
+                      <option value="0x21620000">Tecla de Precisão (Aim / Sniper Key)</option>
                     </optgroup>
                     <optgroup label="Multimídia">
-                      <option value="0x0124">Aumentar Volume</option>
-                      <option value="0x0224">Diminuir Volume</option>
-                      <option value="0x0324">Mudo</option>
-                      <option value="0x0424">Play / Pause</option>
-                      <option value="0x0524">Próxima Faixa</option>
-                      <option value="0x0624">Faixa Anterior</option>
+                      <option value="0x30E90000">Aumentar Volume</option>
+                      <option value="0x30EA0000">Diminuir Volume</option>
+                      <option value="0x30E20000">Mudo</option>
+                      <option value="0x30CD0000">Play / Pause</option>
+                      <option value="0x30B50000">Próxima Faixa</option>
+                      <option value="0x30B60000">Faixa Anterior</option>
                     </optgroup>
                     <optgroup label="Macros">
                       <option value="macro">Executar Macro...</option>
                     </optgroup>
                     <optgroup label="Outro">
-                      <option value="0x0000">Desativado</option>
+                      <option value="0x00000000">Desativado</option>
                     </optgroup>
                   </select>
                 </div>

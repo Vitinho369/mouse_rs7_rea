@@ -380,8 +380,12 @@ body {
 .battery-bar-progress {
   height: 100%;
   border-radius: 7px;
-  background: linear-gradient(90deg, #ff3366, #ffb703 40%, #00ff88 70%);
-  transition: width 0.4s ease;
+  background: linear-gradient(90deg, #00ff88, #20c997);
+  transition: width 0.4s ease, background 0.3s ease;
+}
+
+.battery-bar-progress.charging {
+  animation: pulseCharge 1.5s infinite;
 }
 
 .battery-bar-ticks {
@@ -607,9 +611,9 @@ body {
 .pin-3 { top: 25%; left: 47%; } /* Middle Click */
 .pin-4 { top: 48%; left: 16%; } /* Forward */
 .pin-5 { top: 62%; left: 16%; } /* Backward */
-.pin-6 { top: 40%; left: 47%; } /* DPI Loop */
-.pin-7 { top: 86%; left: 35%; } /* Bottom Left button */
-.pin-8 { top: 86%; right: 35%; } /* Bottom Right button */
+.pin-6 { top: 46%; left: 47%; } /* DPI Loop */
+.pin-7 { top: 13%; left: 47%; } /* Scroll Up */
+.pin-8 { top: 35%; left: 47%; } /* Scroll Down */
 
 /* Forms & Tables */
 .form-group {

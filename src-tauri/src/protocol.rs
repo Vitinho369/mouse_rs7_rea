@@ -40,6 +40,10 @@ pub struct ButtonConfig {
     pub name: String,
     pub action_type: u8,
     pub action_code: u16,
+    #[serde(default)]
+    pub extra_code: u16,
+    #[serde(default)]
+    pub macro_id: Option<String>,
     pub description: String,
 }
 
@@ -91,22 +95,22 @@ impl Default for MouseProfile {
             report_rate_hz: 1000,
             active_dpi_stage: 2,
             dpi_stages: vec![
-                DpiStage { index: 1, dpi: 800, color: "#FF0000".to_string(), enabled: true },
-                DpiStage { index: 2, dpi: 1600, color: "#0000FF".to_string(), enabled: true },
-                DpiStage { index: 3, dpi: 3200, color: "#00FF00".to_string(), enabled: true },
-                DpiStage { index: 4, dpi: 6400, color: "#FFFF00".to_string(), enabled: true },
-                DpiStage { index: 5, dpi: 12000, color: "#00FFFF".to_string(), enabled: true },
-                DpiStage { index: 6, dpi: 26000, color: "#FF00FF".to_string(), enabled: true },
+                DpiStage { index: 1, dpi: 400, color: "#FF0000".to_string(), enabled: true },
+                DpiStage { index: 2, dpi: 1200, color: "#0000FF".to_string(), enabled: true },
+                DpiStage { index: 3, dpi: 4800, color: "#00FF00".to_string(), enabled: true },
+                DpiStage { index: 4, dpi: 9600, color: "#FFFF00".to_string(), enabled: true },
+                DpiStage { index: 5, dpi: 18000, color: "#00FFFF".to_string(), enabled: true },
+                DpiStage { index: 6, dpi: 24000, color: "#FF00FF".to_string(), enabled: true },
             ],
             buttons: vec![
-                ButtonConfig { id: 1, name: "Botão 1".to_string(), action_type: 1, action_code: 0x0120, description: "Clique Esquerdo".to_string() },
-                ButtonConfig { id: 2, name: "Botão 2".to_string(), action_type: 1, action_code: 0x0220, description: "Clique Direito".to_string() },
-                ButtonConfig { id: 3, name: "Botão 3".to_string(), action_type: 1, action_code: 0x0420, description: "Clique Central".to_string() },
-                ButtonConfig { id: 4, name: "Botão 4".to_string(), action_type: 1, action_code: 0x0820, description: "Avançar".to_string() },
-                ButtonConfig { id: 5, name: "Botão 5".to_string(), action_type: 1, action_code: 0x1020, description: "Voltar".to_string() },
-                ButtonConfig { id: 6, name: "Botão 6".to_string(), action_type: 2, action_code: 0x5521, description: "Ciclar DPI".to_string() },
-                ButtonConfig { id: 7, name: "Botão 7".to_string(), action_type: 3, action_code: 0x0321, description: "Ciclar Taxa de Relatório".to_string() },
-                ButtonConfig { id: 8, name: "Botão 8".to_string(), action_type: 4, action_code: 0x0000, description: "Troca de Perfil".to_string() },
+                ButtonConfig { id: 1, name: "Botão 1".to_string(), action_type: 1, action_code: 0x0120, extra_code: 0, macro_id: None, description: "Clique Esquerdo".to_string() },
+                ButtonConfig { id: 2, name: "Botão 2".to_string(), action_type: 1, action_code: 0x0220, extra_code: 0, macro_id: None, description: "Clique Direito".to_string() },
+                ButtonConfig { id: 3, name: "Botão 3".to_string(), action_type: 1, action_code: 0x0420, extra_code: 0, macro_id: None, description: "Clique Central".to_string() },
+                ButtonConfig { id: 4, name: "Botão 4".to_string(), action_type: 1, action_code: 0x1020, extra_code: 0, macro_id: None, description: "Avançar".to_string() },
+                ButtonConfig { id: 5, name: "Botão 5".to_string(), action_type: 1, action_code: 0x0820, extra_code: 0, macro_id: None, description: "Voltar".to_string() },
+                ButtonConfig { id: 6, name: "Botão 6".to_string(), action_type: 2, action_code: 0x5521, extra_code: 0, macro_id: None, description: "Ciclar DPI".to_string() },
+                ButtonConfig { id: 7, name: "Botão 7".to_string(), action_type: 2, action_code: 0x3821, extra_code: 0x0100, macro_id: None, description: "Rolar para Cima (Scroll Up)".to_string() },
+                ButtonConfig { id: 8, name: "Botão 8".to_string(), action_type: 2, action_code: 0x3821, extra_code: 0xFF00, macro_id: None, description: "Rolar para Baixo (Scroll Down)".to_string() },
             ],
             sensor: SensorConfig {
                 lod_high: false,
@@ -134,15 +138,8 @@ pub fn finalize_packet(packet: &mut [u8; PACKET_SIZE]) {
     packet[4] = chk;
 }
 
-pub fn build_report_rate_packet(rate_hz: u32) -> [u8; PACKET_SIZE] {
-    let mut p = [0u8; PACKET_SIZE];
-    p[1] = 0x55;
-    p[2] = 0x08;
-    p[3] = 0xA5;
-    p[5] = 0x20;
-    p[6] = 0x00;
-    p[7] = 0x00;
-    let rate_code: u8 = match rate_hz {
+pub fn report_rate_to_code(rate_hz: u32) -> u8 {
+    match rate_hz {
         125 => 1,
         250 => 2,
         500 => 3,
@@ -151,8 +148,19 @@ pub fn build_report_rate_packet(rate_hz: u32) -> [u8; PACKET_SIZE] {
         4000 => 6,
         8000 => 7,
         _ => 4,
-    };
-    p[8] = rate_code;
+    }
+}
+
+#[allow(dead_code)]
+pub fn build_report_rate_packet(rate_hz: u32) -> [u8; PACKET_SIZE] {
+    let mut p = [0u8; PACKET_SIZE];
+    p[1] = 0x55;
+    p[2] = 0x08;
+    p[3] = 0xA5;
+    p[5] = 0x20;
+    p[6] = 0x00;
+    p[7] = 0x00;
+    p[8] = report_rate_to_code(rate_hz);
     finalize_packet(&mut p);
     p
 }
@@ -183,29 +191,25 @@ pub fn build_sleep_packet(sleep_min: u8) -> [u8; PACKET_SIZE] {
     p
 }
 
-pub fn build_dpi_and_sensor_packet(
-    stages: &[DpiStage],
-    active_stage: u8,
-    sensor: &SensorConfig,
-) -> [u8; PACKET_SIZE] {
+pub fn build_full_dpi_and_sensor_packet(profile: &MouseProfile) -> [u8; PACKET_SIZE] {
     let mut p = [0u8; PACKET_SIZE];
     p[1] = 0x55;
     p[2] = 0x0F;
     p[3] = 0xAE;
-    p[5] = 0x0A; // Write / Set command code
-    p[6] = 0x2E; // Block length: 46 bytes (0x2E)
+    p[5] = 0x2E; // Block length: 46 bytes (0x2E)
+    p[6] = 0x00;
     p[7] = 0x00;
 
-    let active_idx = active_stage.saturating_sub(1).clamp(0, 5);
-    p[8] = active_idx;
+    // Profile index (0-based for slot 0) + light_mode + report_rate
+    p[8] = 0x00;
     p[9] = 0x00;
     p[10] = 0x00;
-    p[11] = 0x00;
-    p[12] = 0x06; // Total stages = 6
-    p[13] = active_idx;
+    p[11] = report_rate_to_code(profile.report_rate_hz);
+    p[12] = 0x06; // Total DPI stages = 6
+    p[13] = profile.active_dpi_stage.clamp(1, 6); // 1-based active stage (1..=6)
 
     // Default DPI values if stages are empty
-    let default_dpis: [u16; 6] = [800, 1600, 3200, 6400, 12000, 26000];
+    let default_dpis: [u16; 6] = [400, 1200, 4800, 9600, 18000, 24000];
     let default_colors: [(u8, u8, u8); 6] = [
         (255, 0, 0),     // Red
         (0, 0, 255),     // Blue
@@ -215,9 +219,9 @@ pub fn build_dpi_and_sensor_packet(
         (255, 0, 255),   // Magenta
     ];
 
-    // Bytes 14..25: Raw 16-bit little-endian DPI values (NOT divided by 50!)
+    // Bytes 14..25: 6 raw 16-bit little-endian DPI values (50..=26000)
     for i in 0..6 {
-        let dpi_val: u16 = if let Some(st) = stages.get(i) {
+        let dpi_val: u16 = if let Some(st) = profile.dpi_stages.get(i) {
             st.dpi.clamp(50, 26000) as u16
         } else {
             default_dpis[i]
@@ -229,7 +233,7 @@ pub fn build_dpi_and_sensor_packet(
 
     // Bytes 26..43: 6 RGB Colors (3 bytes per stage: R, G, B)
     for i in 0..6 {
-        let (r, g, b) = if let Some(st) = stages.get(i) {
+        let (r, g, b) = if let Some(st) = profile.dpi_stages.get(i) {
             parse_hex_color(&st.color)
         } else {
             default_colors[i]
@@ -240,14 +244,29 @@ pub fn build_dpi_and_sensor_packet(
         p[offset + 2] = b;
     }
 
-    // Bytes 44..47: Sensor parameters
-    p[44] = if sensor.lod_high { 2 } else { 1 };
-    p[45] = if sensor.ripple_control { 1 } else { 0 };
-    p[46] = if sensor.angle_snap { 1 } else { 0 };
-    p[47] = if sensor.motion_sync { 1 } else { 0 };
+    // Bytes 49..53: Sensor & timing fields matching DeviceDriver.exe 0x0F AE layout
+    p[49] = if profile.sensor.lod_high { 2 } else { 1 };
+    p[50] = 0x00;
+    p[51] = (if profile.sensor.motion_sync { 0x10 } else { 0 })
+        | (if profile.sensor.angle_snap { 0x01 } else { 0 })
+        | (if profile.sensor.ripple_control { 0x20 } else { 0 });
+    p[52] = profile.debounce_time_ms.clamp(0, 20);
+    p[53] = profile.sleep_time_min.clamp(1, 30);
 
     finalize_packet(&mut p);
     p
+}
+
+pub fn build_dpi_and_sensor_packet(
+    stages: &[DpiStage],
+    active_stage: u8,
+    sensor: &SensorConfig,
+) -> [u8; PACKET_SIZE] {
+    let mut profile = MouseProfile::default();
+    profile.dpi_stages = stages.to_vec();
+    profile.active_dpi_stage = active_stage;
+    profile.sensor = sensor.clone();
+    build_full_dpi_and_sensor_packet(&profile)
 }
 
 pub fn build_active_dpi_packet(active_stage: u8) -> [u8; PACKET_SIZE] {
@@ -258,7 +277,8 @@ pub fn build_active_dpi_packet(active_stage: u8) -> [u8; PACKET_SIZE] {
     p[5] = 0x03;
     p[6] = 0x00;
     p[7] = 0x00;
-    p[8] = active_stage.saturating_sub(1).clamp(0, 5);
+    p[8] = 0x00; // Profile index 0
+    p[11] = active_stage.clamp(1, 6); // 1-based active DPI stage
     finalize_packet(&mut p);
     p
 }
@@ -274,52 +294,82 @@ pub fn build_dpi_packet(stages: &[DpiStage], active_stage: u8) -> [u8; PACKET_SI
     build_dpi_and_sensor_packet(stages, active_stage, &dummy_sensor)
 }
 
+/// Convert a ButtonConfig into the 4-byte hardware payload `[b0, b1, b2, b3]`
+/// matching DeviceDriver.exe's `0x09 0xA5` button mapping table.
+pub fn button_to_hw_bytes(btn: &ButtonConfig) -> [u8; 4] {
+    // Map legacy 16-bit codes from older profiles / XML files to real RS7 hardware 4-byte codes
+    match (btn.action_code, btn.extra_code) {
+        (0x0120, 0) | (0x2001, 0) => [0x20, 0x01, 0x00, 0x00], // Left Click
+        (0x0220, 0) | (0x2002, 0) => [0x20, 0x02, 0x00, 0x00], // Right Click
+        (0x0420, 0) | (0x2004, 0) => [0x20, 0x04, 0x00, 0x00], // Middle Click
+        (0x0820, 0) | (0x2008, 0) => [0x20, 0x08, 0x00, 0x00], // Backward (XButton1)
+        (0x1020, 0) | (0x2010, 0) => [0x20, 0x10, 0x00, 0x00], // Forward (XButton2)
+        (0x2020, 0) => [0x20, 0x01, 0x02, 0x00],               // Legacy Double Click
+        (0x5521, 0) | (0x2155, 0) => [0x21, 0x55, 0x00, 0x00], // DPI Loop
+        (0x0121, 0) => [0xF0, 0x01, 0x01, 0x00],               // Legacy DPI +
+        (0x0221, 0) => [0xF0, 0x01, 0x02, 0x00],               // Legacy DPI -
+        (0x0321, 0) => [0xF0, 0x02, 0x03, 0x00],               // Legacy Report Rate Loop
+        (0xAA21, 0) | (0x21AA, 0) => [0x21, 0xAA, 0x00, 0x00], // RGB / Lighting Cycle
+        (0x0421, 0) | (0x6121, 0) | (0x2161, 0) => [0x21, 0x61, 0x00, 0x00], // Fire Key
+        (0x0521, 0) | (0x6221, 0) | (0x2162, 0) => [0x21, 0x62, 0x00, 0x00], // Aim / Sniper Key
+        (0x0124, 0) => [0x30, 0xE9, 0x00, 0x00],               // Volume Up
+        (0x0224, 0) => [0x30, 0xEA, 0x00, 0x00],               // Volume Down
+        (0x0324, 0) => [0x30, 0xE2, 0x00, 0x00],               // Mute
+        (0x0424, 0) => [0x30, 0xCD, 0x00, 0x00],               // Play / Pause
+        (0x0524, 0) => [0x30, 0xB5, 0x00, 0x00],               // Next Track
+        (0x0624, 0) => [0x30, 0xB6, 0x00, 0x00],               // Prev Track
+        (0x0000, 0) => [0x00, 0x00, 0x00, 0x00],               // Disabled
+        (code, extra) => {
+            // Standard LE pair in `action_code` (low byte = b0, high byte = b1) + `extra_code` (high byte = b2, low byte = b3)
+            let lo = (code & 0xFF) as u8;
+            let hi = ((code >> 8) & 0xFF) as u8;
+            let (b0, b1) = if lo == 0x20 || lo == 0x21 || lo == 0x30 || lo == 0x10 || lo == 0x50 || lo == 0x70 || lo == 0xF0 {
+                (lo, hi)
+            } else {
+                (hi, lo)
+            };
+            let b2 = ((extra >> 8) & 0xFF) as u8;
+            let b3 = (extra & 0xFF) as u8;
+            [b0, b1, b2, b3]
+        }
+    }
+}
+
 pub fn build_button_mapping_packet(buttons: &[ButtonConfig]) -> [u8; PACKET_SIZE] {
     let mut p = [0u8; PACKET_SIZE];
     p[1] = 0x55;
     p[2] = 0x09;
     p[3] = 0xA5;
-    p[5] = 0x20;
-    p[6] = 0x01;
-    p[7] = 0x01;
-    
-    // Default standard mappings if buttons is empty or partial
-    let default_codes: [u16; 8] = [
-        0x2001, // Button 1: Left Click (0x20 0x01)
-        0x2002, // Button 2: Right Click (0x20 0x02)
-        0x2004, // Button 3: Middle Click (0x20 0x04)
-        0x2008, // Button 4: Forward (0x20 0x08)
-        0x2010, // Button 5: Back (0x20 0x10)
-        0x2155, // Button 6: DPI Loop (0x21 0x55)
-        0x2138, // Button 7: Polling rate / special (0x21 0x38)
-        0x2138, // Button 8: Profile (0x21 0x38)
+    p[5] = 0x20; // 32 bytes (8 buttons x 4 bytes)
+    p[6] = 0x00;
+    p[7] = 0x00;
+    p[8] = 0x00; // Profile slot 0
+
+    let default_bytes: [[u8; 4]; 8] = [
+        [0x20, 0x01, 0x00, 0x00], // Slot 0 (Button 1): Left Click
+        [0x20, 0x02, 0x00, 0x00], // Slot 1 (Button 2): Right Click
+        [0x20, 0x04, 0x00, 0x00], // Slot 2 (Button 3): Middle Click
+        [0x20, 0x08, 0x00, 0x00], // Slot 3 (Button 5): Backward (rear side button)
+        [0x20, 0x10, 0x00, 0x00], // Slot 4 (Button 4): Forward (front side button)
+        [0x21, 0x55, 0x00, 0x00], // Slot 5 (Button 6): DPI Loop
+        [0x21, 0x38, 0xFF, 0x00], // Slot 6 (Button 8): Scroll Down
+        [0x21, 0x38, 0x01, 0x00], // Slot 7 (Button 7): Scroll Up
     ];
 
-    for i in 0..8 {
-        let offset = 8 + (i * 4);
-        if offset + 3 < PACKET_SIZE {
-            let code = if let Some(btn) = buttons.get(i) {
-                // If the code was stored as 0x0120 (little-endian), normalize to big-endian 0x2001
-                if btn.action_code == 0x0120 { 0x2001 }
-                else if btn.action_code == 0x0220 { 0x2002 }
-                else if btn.action_code == 0x0420 { 0x2004 }
-                else if btn.action_code == 0x0820 { 0x2008 }
-                else if btn.action_code == 0x1020 { 0x2010 }
-                else if btn.action_code == 0x5521 { 0x2155 }
-                else if (btn.action_code & 0xFF) == 0x20 || (btn.action_code & 0xFF) == 0x21 || (btn.action_code & 0xFF) == 0x24 {
-                    // Swap bytes if high byte is 0x20/0x21
-                    ((btn.action_code & 0xFF) << 8) | ((btn.action_code >> 8) & 0xFF)
-                } else {
-                    btn.action_code
-                }
-            } else {
-                default_codes[i]
-            };
+    // Hardware mapping on RS7:
+    // - Slots 3/4 correspond to rear (Button 5) and front (Button 4) side buttons
+    // - Slots 6/7 correspond to physical Scroll Down (Button 8) and Scroll Up (Button 7)
+    let slot_to_btn_id: [u8; 8] = [1, 2, 3, 5, 4, 6, 8, 7];
 
-            p[offset] = ((code >> 8) & 0xFF) as u8;
-            p[offset + 1] = (code & 0xFF) as u8;
-            p[offset + 2] = 0x00;
-            p[offset + 3] = 0x00;
+    for (slot_idx, &btn_id) in slot_to_btn_id.iter().enumerate() {
+        let offset = 9 + (slot_idx * 4);
+        if offset + 3 < PACKET_SIZE {
+            let btn_bytes = if let Some(btn) = buttons.iter().find(|b| b.id == btn_id).or_else(|| buttons.get((btn_id - 1) as usize)) {
+                button_to_hw_bytes(btn)
+            } else {
+                default_bytes[slot_idx]
+            };
+            p[offset..offset + 4].copy_from_slice(&btn_bytes);
         }
     }
 
@@ -344,12 +394,23 @@ pub fn build_sensor_packet(sensor: &SensorConfig) -> [u8; PACKET_SIZE] {
     p
 }
 
-/// Query command to read status, battery and firmware
+/// Query command to read device info and firmware version (Opcode 0x03)
 pub fn build_query_device_packet() -> [u8; PACKET_SIZE] {
     let mut p = [0u8; PACKET_SIZE];
     p[1] = 0x55;
-    p[2] = 0x03; // Real device status query opcode
+    p[2] = 0x03;
     p[3] = 0x00;
+    finalize_packet(&mut p);
+    p
+}
+
+/// Query command to read battery percentage and charging status (Opcode 0x30 0xA5)
+pub fn build_query_battery_packet() -> [u8; PACKET_SIZE] {
+    let mut p = [0u8; PACKET_SIZE];
+    p[1] = 0x55;
+    p[2] = 0x30;
+    p[3] = 0xA5;
+    p[5] = 0x2E;
     finalize_packet(&mut p);
     p
 }
@@ -366,6 +427,7 @@ pub fn build_factory_reset_packet() -> [u8; PACKET_SIZE] {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceNotification {
+    pub response_opcode: u8,
     pub notification_type: String,
     pub battery_percentage: Option<u8>,
     pub is_charging: Option<bool>,
@@ -373,99 +435,97 @@ pub struct DeviceNotification {
     pub report_rate_hz: Option<u32>,
     pub connection_mode: Option<ConnectionType>,
     pub firmware_str: Option<String>,
+    pub receiver_str: Option<String>,
 }
 
-pub fn parse_incoming_packet(data: &[u8]) -> Option<DeviceNotification> {
-    if data.len() < 4 {
+fn map_report_rate_code(code: u8) -> u32 {
+    match code {
+        1 => 125,
+        2 => 250,
+        3 => 500,
+        4 => 1000,
+        5 => 2000,
+        6 => 4000,
+        7 => 8000,
+        _ => 1000,
+    }
+}
+
+fn format_build_timestamp(bytes: &[u8]) -> Option<String> {
+    let raw = String::from_utf8_lossy(bytes).trim_matches('\0').trim().to_string();
+    if raw.is_empty() || !raw.is_ascii() {
         return None;
     }
-    
-    let slice = if data[0] == 0x00 && data.len() > 4 { &data[1..] } else { data };
-    
-    if slice[0] != 0xAA && slice[0] != 0xFA {
-        return None;
+    // Firmware embeds timestamps like "Feb 20 202420:18:19" (11-char date + 8-char time)
+    if raw.len() == 19 && raw.as_bytes()[13] == b':' {
+        Some(format!("{} {}", &raw[..11], &raw[11..]))
+    } else {
+        Some(raw)
     }
+}
 
-    let cmd_type = slice[1]; // Notice: in responses like [AA, 03, ...] byte 1 is opcode!
-    match cmd_type {
-        0x03 => {
-            // Status and battery query response!
-            // [AA, 03, 00, battery_pct, status, ...]
-            let pct = slice[3].min(100);
-            let status_code = slice[4];
-            let charging = status_code == 0x38 || status_code == 1;
-            let fw = if slice.len() > 8 {
-                let fw_slice = &slice[8..];
-                String::from_utf8_lossy(fw_slice).trim_matches('\0').to_string()
-            } else {
-                "".to_string()
-            };
-
-            Some(DeviceNotification {
-                notification_type: "device_status".to_string(),
-                battery_percentage: Some(pct),
-                is_charging: Some(charging),
-                dpi_index: None,
-                report_rate_hz: None,
-                connection_mode: Some(ConnectionType::Wireless24G),
-                firmware_str: Some(fw),
-            })
-        }
+fn parse_notification_payload(opcode: u8, val1: u8, val2: u8) -> Option<DeviceNotification> {
+    match opcode {
         0xD0 => {
-            let pct = slice[3].min(100);
-            let charging = slice[4] == 1;
+            let battery_percentage = if val1 <= 100 { Some(val1) } else { None };
+            let is_charging = if val2 != 0xFF { Some(val2 != 0) } else { None };
+            if battery_percentage.is_none() && is_charging.is_none() {
+                return None;
+            }
             Some(DeviceNotification {
+                response_opcode: 0xD0,
                 notification_type: "battery".to_string(),
-                battery_percentage: Some(pct),
-                is_charging: Some(charging),
+                battery_percentage,
+                is_charging,
                 dpi_index: None,
                 report_rate_hz: None,
                 connection_mode: None,
                 firmware_str: None,
+                receiver_str: None,
             })
         }
         0x10 => {
-            let idx = slice[3];
+            if val1 == 0xFF {
+                return None;
+            }
             Some(DeviceNotification {
+                response_opcode: 0x10,
                 notification_type: "dpi".to_string(),
                 battery_percentage: None,
                 is_charging: None,
-                dpi_index: Some(idx),
+                dpi_index: Some(val1),
                 report_rate_hz: None,
                 connection_mode: None,
                 firmware_str: None,
+                receiver_str: None,
             })
         }
         0x11 => {
-            let hz = match slice[3] {
-                1 => 125,
-                2 => 250,
-                3 => 500,
-                4 => 1000,
-                5 => 2000,
-                6 => 4000,
-                7 => 8000,
-                _ => 1000,
-            };
+            if val1 == 0xFF {
+                return None;
+            }
             Some(DeviceNotification {
+                response_opcode: 0x11,
                 notification_type: "report_rate".to_string(),
                 battery_percentage: None,
                 is_charging: None,
                 dpi_index: None,
-                report_rate_hz: Some(hz),
+                report_rate_hz: Some(map_report_rate_code(val1)),
                 connection_mode: None,
                 firmware_str: None,
+                receiver_str: None,
             })
         }
         0x50 | 0x60 => {
-            let mode = if slice[3] == 1 {
+            let mode = if val1 == 1 {
                 ConnectionType::Usb
-            } else if slice[3] == 2 {
+            } else if val1 == 2 {
                 ConnectionType::Wireless24G
             } else {
                 ConnectionType::Bluetooth
             };
             Some(DeviceNotification {
+                response_opcode: opcode,
                 notification_type: "connection".to_string(),
                 battery_percentage: None,
                 is_charging: None,
@@ -473,7 +533,105 @@ pub fn parse_incoming_packet(data: &[u8]) -> Option<DeviceNotification> {
                 report_rate_hz: None,
                 connection_mode: Some(mode),
                 firmware_str: None,
+                receiver_str: None,
             })
+        }
+        _ => None,
+    }
+}
+
+pub fn parse_incoming_packet(data: &[u8]) -> Option<DeviceNotification> {
+    if data.len() < 4 {
+        return None;
+    }
+
+    let slice = if data[0] == 0x00 && data.len() > 4 { &data[1..] } else { data };
+
+    if slice.len() < 4 || (slice[0] != 0xAA && slice[0] != 0xFA) {
+        return None;
+    }
+
+    let cmd_type = slice[1];
+    match cmd_type {
+        // Battery & charging status response: [AA, 30, A5, ..., pct@8, charging@9, ...]
+        0x30 => {
+            if slice.len() < 10 {
+                return None;
+            }
+            let raw_pct = slice[8];
+            let raw_charging = slice[9];
+            let battery_percentage = if raw_pct <= 100 { Some(raw_pct) } else { None };
+            let is_charging = if raw_charging != 0xFF {
+                Some(raw_charging != 0)
+            } else {
+                None
+            };
+
+            Some(DeviceNotification {
+                response_opcode: 0x30,
+                notification_type: "battery_status".to_string(),
+                battery_percentage,
+                is_charging,
+                dpi_index: None,
+                report_rate_hz: None,
+                connection_mode: None,
+                firmware_str: None,
+                receiver_str: None,
+            })
+        }
+        // Device identification & firmware version response: [AA, 03, 00, ...]
+        // Note: bytes 3..4 (e.g. 0x2B, 0x38) are device metadata, NOT battery or charging.
+        0x03 => {
+            let fw = if slice.len() >= 26 && slice[23..26].iter().all(|b| b.is_ascii_digit()) {
+                format!(
+                    "v{}.{}.{}",
+                    slice[23] as char, slice[24] as char, slice[25] as char
+                )
+            } else if slice.len() > 8 {
+                let end = slice.len().min(26);
+                String::from_utf8_lossy(&slice[8..end])
+                    .trim_matches('\0')
+                    .trim()
+                    .to_string()
+            } else {
+                String::new()
+            };
+
+            let receiver_str = if slice.len() >= 64 {
+                format_build_timestamp(&slice[45..64])
+            } else {
+                None
+            };
+
+            Some(DeviceNotification {
+                response_opcode: 0x03,
+                notification_type: "device_info".to_string(),
+                battery_percentage: None,
+                is_charging: None,
+                dpi_index: None,
+                report_rate_hz: None,
+                connection_mode: None,
+                firmware_str: if fw.is_empty() { None } else { Some(fw) },
+                receiver_str,
+            })
+        }
+        // Async HID notifications: [AA, FA, ..., type@8, val1@9, val2@10]
+        0xFA => {
+            if slice[2] == 0x38 && slice[3] == 0x38 {
+                return None;
+            }
+            if slice.len() >= 11 {
+                parse_notification_payload(slice[8], slice[9], slice[10])
+            } else if slice.len() >= 5 {
+                parse_notification_payload(slice[2], slice[3], slice[4])
+            } else {
+                None
+            }
+        }
+        // Compact notification fallback
+        0xD0 | 0x10 | 0x11 | 0x50 | 0x60 => {
+            let val2 = if slice.len() > 4 { slice[4] } else { 0xFF };
+            parse_notification_payload(cmd_type, slice[3], val2)
         }
         _ => None,
     }
@@ -496,6 +654,188 @@ mod tests {
     use super::*;
 
     #[test]
+    fn test_query_battery_packet_format() {
+        let pkt = build_query_battery_packet();
+        assert_eq!(pkt[0], 0x00);
+        assert_eq!(pkt[1], 0x55);
+        assert_eq!(pkt[2], 0x30);
+        assert_eq!(pkt[3], 0xA5);
+        assert_eq!(pkt[4], 0x2E);
+        assert_eq!(pkt[5], 0x2E);
+    }
+
+    #[test]
+    fn test_parse_battery_query_response_discharging_and_charging() {
+        let mut resp = [0u8; 64];
+        resp[0] = 0xAA;
+        resp[1] = 0x30;
+        resp[2] = 0xA5;
+        resp[3] = 0x2E;
+        resp[4] = 0x0A;
+        resp[8] = 0x64; // 100%
+        resp[9] = 0x00; // Not charging
+
+        let notif = parse_incoming_packet(&resp).expect("Should parse 0x30 response");
+        assert_eq!(notif.response_opcode, 0x30);
+        assert_eq!(notif.battery_percentage, Some(100));
+        assert_eq!(notif.is_charging, Some(false));
+
+        // Now simulate 45% charging with leading 0x00 Report ID
+        let mut resp_with_id = [0u8; 65];
+        resp_with_id[1] = 0xAA;
+        resp_with_id[2] = 0x30;
+        resp_with_id[3] = 0xA5;
+        resp_with_id[9] = 45;
+        resp_with_id[10] = 1;
+
+        let notif2 = parse_incoming_packet(&resp_with_id).expect("Should parse 65-byte 0x30 response");
+        assert_eq!(notif2.battery_percentage, Some(45));
+        assert_eq!(notif2.is_charging, Some(true));
+
+        // Sentinel 0xFF should not produce a bogus 100% reading
+        resp[8] = 0xFF;
+        resp[9] = 0xFF;
+        let notif_invalid = parse_incoming_packet(&resp).expect("Should return struct with None fields");
+        assert_eq!(notif_invalid.battery_percentage, None);
+        assert_eq!(notif_invalid.is_charging, None);
+    }
+
+    #[test]
+    fn test_parse_device_info_0x03_does_not_misread_battery() {
+        let real_0x03: [u8; 64] = [
+            0xAA, 0x03, 0x00, 0x2B, 0x38, 0x00, 0x00, 0x00,
+            0x59, 0x4A, 0x58, 0x2E, 0x63, 0x6F, 0x2E, 0x6D,
+            0x6F, 0x75, 0x73, 0x65, 0x32, 0x37, 0x31, 0x32,
+            0x32, 0x31, 0x4E, 0x6F, 0x76, 0x20, 0x31, 0x32,
+            0x20, 0x32, 0x30, 0x32, 0x35, 0x31, 0x38, 0x3A,
+            0x34, 0x39, 0x3A, 0x32, 0x37, 0x46, 0x65, 0x62,
+            0x20, 0x32, 0x30, 0x20, 0x32, 0x30, 0x32, 0x34,
+            0x32, 0x30, 0x3A, 0x31, 0x38, 0x3A, 0x31, 0x39,
+        ];
+        let notif = parse_incoming_packet(&real_0x03).expect("Should parse 0x03 device info");
+        assert_eq!(notif.response_opcode, 0x03);
+        assert_eq!(notif.battery_percentage, None);
+        assert_eq!(notif.is_charging, None);
+        assert_eq!(notif.firmware_str.as_deref(), Some("v2.2.1"));
+        assert_eq!(notif.receiver_str.as_deref(), Some("Feb 20 2024 20:18:19"));
+    }
+
+    #[test]
+    fn test_parse_async_fa_battery_notification() {
+        let mut pkt = [0u8; 64];
+        pkt[0] = 0xAA;
+        pkt[1] = 0xFA;
+        pkt[8] = 0xD0;
+        pkt[9] = 78;
+        pkt[10] = 1;
+
+        let notif = parse_incoming_packet(&pkt).expect("Should parse AA FA D0 notification");
+        assert_eq!(notif.response_opcode, 0xD0);
+        assert_eq!(notif.battery_percentage, Some(78));
+        assert_eq!(notif.is_charging, Some(true));
+
+        // Keepalive '8''8' should be ignored
+        pkt[2] = 0x38;
+        pkt[3] = 0x38;
+        assert!(parse_incoming_packet(&pkt).is_none());
+    }
+
+    #[test]
+    fn test_dpi_and_sensor_packet_layout() {
+        let mut prof = MouseProfile::default();
+        prof.active_dpi_stage = 3;
+        prof.report_rate_hz = 2000;
+        prof.debounce_time_ms = 6;
+        prof.sleep_time_min = 10;
+        prof.sensor = SensorConfig {
+            lod_high: true,
+            ripple_control: true,
+            angle_snap: true,
+            motion_sync: true,
+        };
+        prof.dpi_stages = vec![
+            DpiStage { index: 1, dpi: 400, color: "#FF0000".to_string(), enabled: true },
+            DpiStage { index: 2, dpi: 1200, color: "#00FF00".to_string(), enabled: true },
+            DpiStage { index: 3, dpi: 2400, color: "#0000FF".to_string(), enabled: true },
+            DpiStage { index: 4, dpi: 4800, color: "#FFFF00".to_string(), enabled: true },
+            DpiStage { index: 5, dpi: 9600, color: "#00FFFF".to_string(), enabled: true },
+            DpiStage { index: 6, dpi: 18000, color: "#FF00FF".to_string(), enabled: true },
+        ];
+
+        let pkt = build_full_dpi_and_sensor_packet(&prof);
+        assert_eq!(pkt[0], 0x00);
+        assert_eq!(pkt[1], 0x55);
+        assert_eq!(pkt[2], 0x0F);
+        assert_eq!(pkt[3], 0xAE);
+        assert_eq!(pkt[5], 0x2E); // Full 46-byte block length (not 0x0A!)
+        assert_eq!(pkt[8], 0x00);
+        assert_eq!(pkt[9], 0x00);
+        assert_eq!(pkt[11], 0x05); // 2000 Hz
+        assert_eq!(pkt[12], 0x06); // 6 stages
+        assert_eq!(pkt[13], 0x03); // 1-based active stage 3
+
+        let expected: [u16; 6] = [400, 1200, 2400, 4800, 9600, 18000];
+        for (i, &exp) in expected.iter().enumerate() {
+            let got = u16::from_le_bytes([pkt[14 + i * 2], pkt[15 + i * 2]]);
+            assert_eq!(got, exp, "DPI stage {} mismatch", i + 1);
+        }
+
+        assert_eq!(pkt[49], 2); // LOD high
+        assert_eq!(pkt[51], 0x10 | 0x01 | 0x20); // MotionSync | AngleSnap | Ripple
+        assert_eq!(pkt[52], 6); // Debounce
+        assert_eq!(pkt[53], 10); // Sleep
+        assert_eq!(pkt[4], calculate_checksum(&pkt));
+    }
+
+    #[test]
+    fn test_active_dpi_packet_layout() {
+        let pkt = build_active_dpi_packet(4);
+        assert_eq!(pkt[2], 0x21);
+        assert_eq!(pkt[3], 0xA5);
+        assert_eq!(pkt[5], 0x03);
+        assert_eq!(pkt[8], 0x00);
+        assert_eq!(pkt[11], 0x04);
+    }
+
+    #[test]
+    fn test_button_mapping_packet_offsets_and_action_codes() {
+        let mut prof = MouseProfile::default();
+        // Verify defaults: Botão 4 = Forward -> slot 4 (p[25..29]), Botão 5 = Backward -> slot 3 (p[21..25])
+        // Botão 8 = Scroll Down -> slot 6 (p[33..37]), Botão 7 = Scroll Up -> slot 7 (p[37..41])
+        let def_pkt = build_button_mapping_packet(&prof.buttons);
+        assert_eq!(&def_pkt[21..25], &[0x20, 0x08, 0x00, 0x00]); // Slot 3: Botão 5 (Backward)
+        assert_eq!(&def_pkt[25..29], &[0x20, 0x10, 0x00, 0x00]); // Slot 4: Botão 4 (Forward)
+        assert_eq!(&def_pkt[33..37], &[0x21, 0x38, 0xFF, 0x00]); // Slot 6: Botão 8 (Scroll Down)
+        assert_eq!(&def_pkt[37..41], &[0x21, 0x38, 0x01, 0x00]); // Slot 7: Botão 7 (Scroll Up)
+
+        // Set Button 3 -> Double Click (0x20 0x01 0x02 0x00)
+        prof.buttons[2].action_code = 0x0120;
+        prof.buttons[2].extra_code = 0x0200;
+        // Set Button 6 -> DPI+ (0xF0 0x01 0x01 0x00)
+        prof.buttons[5].action_code = 0x01F0;
+        prof.buttons[5].extra_code = 0x0100;
+        // Set Button 7 -> Scroll Up (0x21 0x38 0x01 0x00) -> Slot 7 (p[37..41])
+        prof.buttons[6].action_code = 0x3821;
+        prof.buttons[6].extra_code = 0x0100;
+        // Set Button 8 -> Volume Up via legacy 0x0124 -> Slot 6 (p[33..37])
+        prof.buttons[7].action_code = 0x0124;
+        prof.buttons[7].extra_code = 0x0000;
+
+        let pkt = build_button_mapping_packet(&prof.buttons);
+        assert_eq!(pkt[1], 0x55);
+        assert_eq!(pkt[2], 0x09);
+        assert_eq!(pkt[3], 0xA5);
+        assert_eq!(pkt[5], 0x20);
+        assert_eq!(pkt[8], 0x00); // Profile slot 0
+        assert_eq!(&pkt[9..13], &[0x20, 0x01, 0x00, 0x00]);
+        assert_eq!(&pkt[17..21], &[0x20, 0x01, 0x02, 0x00]);
+        assert_eq!(&pkt[29..33], &[0xF0, 0x01, 0x01, 0x00]);
+        assert_eq!(&pkt[33..37], &[0x30, 0xE9, 0x00, 0x00]);
+        assert_eq!(&pkt[37..41], &[0x21, 0x38, 0x01, 0x00]);
+        assert_eq!(pkt[4], calculate_checksum(&pkt));
+    }
+
+    #[test]
     fn test_open_and_apply_dpi() {
         if let Ok(api) = hidapi::HidApi::new() {
             for dev_info in api.device_list() {
@@ -508,8 +848,12 @@ mod tests {
                     if let Ok(dev) = dev_info.open_device(&api) {
                         println!("Writing DPI packet to physical mouse...");
                         let stages = vec![
-                            DpiStage { index: 1, dpi: 800, color: "#FF0000".to_string(), enabled: true },
-                            DpiStage { index: 2, dpi: 1600, color: "#0000FF".to_string(), enabled: true },
+                            DpiStage { index: 1, dpi: 400, color: "#FF0000".to_string(), enabled: true },
+                            DpiStage { index: 2, dpi: 1200, color: "#0000FF".to_string(), enabled: true },
+                            DpiStage { index: 3, dpi: 4800, color: "#00FF00".to_string(), enabled: true },
+                            DpiStage { index: 4, dpi: 9600, color: "#FFFF00".to_string(), enabled: true },
+                            DpiStage { index: 5, dpi: 18000, color: "#00FFFF".to_string(), enabled: true },
+                            DpiStage { index: 6, dpi: 24000, color: "#FF00FF".to_string(), enabled: true },
                         ];
                         let pkt = build_dpi_packet(&stages, 2);
                         let res = dev.write(&pkt);
