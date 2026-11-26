@@ -1,10 +1,137 @@
 use crate::protocol::*;
 use hidapi::{HidApi, HidDevice};
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+const BATTERY_WINDOW_SIZE: usize = 5;
+const BATTERY_CONFIRM_SMALL: u8 = 2;
+const BATTERY_CONFIRM_LARGE: u8 = 5;
+
+#[derive(Debug, Default)]
+pub(crate) struct BatterySmoother {
+    stable_pct: Option<u8>,
+    samples: VecDeque<u8>,
+    candidate_pct: Option<u8>,
+    candidate_streak: u8,
+    zero_streak: u8,
+    last_charging: Option<bool>,
+}
+
+impl BatterySmoother {
+    pub(crate) fn reset(&mut self) {
+        self.stable_pct = None;
+        self.samples.clear();
+        self.candidate_pct = None;
+        self.candidate_streak = 0;
+        self.zero_streak = 0;
+        self.last_charging = None;
+    }
+
+    pub(crate) fn on_charging_state(&mut self, charging: bool) {
+        if let Some(prev) = self.last_charging {
+            if prev != charging {
+                // Keep stable_pct so UI does not flash, but clear transition hysteresis window
+                self.samples.clear();
+                self.candidate_pct = None;
+                self.candidate_streak = 0;
+            }
+        }
+        self.last_charging = Some(charging);
+    }
+
+    pub(crate) fn seed_initial(&mut self, samples: &[u8]) -> Option<u8> {
+        let valid: Vec<u8> = samples.iter().copied().map(|p| p.min(100)).filter(|&p| p > 0).collect();
+        if valid.is_empty() {
+            return samples.last().map(|&p| self.record(p));
+        }
+        let mut sorted = valid;
+        sorted.sort_unstable();
+        let initial = sorted[sorted.len() / 2];
+        self.stable_pct = Some(initial);
+        self.samples.clear();
+        self.samples.push_back(initial);
+        self.candidate_pct = None;
+        self.candidate_streak = 0;
+        self.zero_streak = 0;
+        Some(initial)
+    }
+
+    pub(crate) fn record(&mut self, raw_pct: u8) -> u8 {
+        let pct = raw_pct.min(100);
+
+        let Some(current) = self.stable_pct else {
+            if pct == 0 {
+                self.zero_streak = self.zero_streak.saturating_add(1);
+                if self.zero_streak >= 2 {
+                    self.stable_pct = Some(0);
+                    self.samples.clear();
+                    self.samples.push_back(0);
+                }
+                return 0;
+            }
+            self.zero_streak = 0;
+            self.stable_pct = Some(pct);
+            self.samples.clear();
+            self.samples.push_back(pct);
+            return pct;
+        };
+
+        if self.samples.len() >= BATTERY_WINDOW_SIZE {
+            self.samples.pop_front();
+        }
+        self.samples.push_back(pct);
+
+        let mut sorted: Vec<u8> = self.samples.iter().copied().collect();
+        sorted.sort_unstable();
+        let median = if sorted.len() % 2 == 1 {
+            sorted[sorted.len() / 2]
+        } else {
+            let lo = sorted[sorted.len() / 2 - 1];
+            let hi = sorted[sorted.len() / 2];
+            if lo.abs_diff(current) <= hi.abs_diff(current) {
+                lo
+            } else {
+                hi
+            }
+        };
+
+        if pct == current || median == current {
+            self.candidate_pct = None;
+            self.candidate_streak = 0;
+            return current;
+        }
+
+        if self.candidate_pct == Some(median) {
+            self.candidate_streak = self.candidate_streak.saturating_add(1);
+        } else {
+            self.candidate_pct = Some(median);
+            self.candidate_streak = 1;
+        }
+
+        let required = if median.abs_diff(current) > 5 {
+            BATTERY_CONFIRM_LARGE
+        } else {
+            BATTERY_CONFIRM_SMALL
+        };
+
+        if self.candidate_streak >= required {
+            self.stable_pct = Some(median);
+            self.candidate_pct = None;
+            self.candidate_streak = 0;
+            median
+        } else {
+            current
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceStatus {
@@ -21,6 +148,16 @@ pub struct DeviceStatus {
     pub debounce_time_ms: u8,
     pub is_simulation: bool,
     pub last_packet_hex: String,
+    #[serde(default = "default_true")]
+    pub can_configure: bool,
+    #[serde(default = "default_true")]
+    pub battery_supported: bool,
+}
+
+struct DetectedDevice {
+    device: Option<HidDevice>,
+    connection_type: ConnectionType,
+    has_vendor_ctrl: bool,
 }
 
 pub struct DeviceManager {
@@ -29,6 +166,7 @@ pub struct DeviceManager {
     current_profile: Arc<Mutex<MouseProfile>>,
     macros: Arc<Mutex<Vec<MacroDefinition>>>,
     config_file_path: PathBuf,
+    battery_smoother: BatterySmoother,
 }
 
 impl DeviceManager {
@@ -84,6 +222,8 @@ impl DeviceManager {
             debounce_time_ms: loaded_profile.debounce_time_ms,
             is_simulation: false,
             last_packet_hex: "".to_string(),
+            can_configure: false,
+            battery_supported: false,
         };
 
         let mut mgr = Self {
@@ -92,6 +232,7 @@ impl DeviceManager {
             current_profile: Arc::new(Mutex::new(loaded_profile)),
             macros: Arc::new(Mutex::new(Self::default_macros())),
             config_file_path,
+            battery_smoother: BatterySmoother::default(),
         };
 
         // Perform initial hardware probe
@@ -134,59 +275,121 @@ impl DeviceManager {
         ]
     }
 
-    /// Find and open the actual RS7 control HID endpoint (Interface 2 / MI_02 / UsagePage 0xFF01).
-    /// Prefers wired USB (`0xA8A4`) over 2.4 GHz wireless (`0xA8A5`) when both are connected.
-    fn open_device(&mut self) -> Option<(HidDevice, ConnectionType)> {
+    /// Find and detect the active RS7 connection across USB (`A8A4:2255`),
+    /// Bluetooth LE (`2717:32B0`), and 2.4 GHz wireless (`A8A5:2255`).
+    /// Priority: wired USB > active Bluetooth > 2.4 GHz receiver (since the 2.4G dongle
+    /// remains enumerated in Windows even when the mouse switch is set to Bluetooth).
+    fn detect_device(&mut self) -> Option<DetectedDevice> {
         if let Some(ref mut api) = self.hid_api {
             let _ = api.refresh_devices();
             let mut usb_candidate = None;
+            let mut bt_ctrl_candidate = None;
+            let mut bt_hid_consumer = None;
+            let mut bt_hid_fallback = None;
             let mut wireless_candidate = None;
 
             for dev in api.device_list() {
                 let vid = dev.vendor_id();
                 let pid = dev.product_id();
+                let iface = dev.interface_number();
+                let page = dev.usage_page();
+                let path = dev.path().to_string_lossy();
 
-                if (vid == RS7_VID_USB || vid == RS7_VID_24G) && pid == RS7_PID {
-                    let iface = dev.interface_number();
-                    let page = dev.usage_page();
-                    let path_upper = dev.path().to_string_lossy().to_uppercase();
-
-                    // CRITICAL: Reject generic keyboard and standard mouse endpoints (0x0001, 0x000C, iface 0, 1)
-                    // The control endpoint is exclusively on Interface 2 / MI_02 (Usage Page 0xFF01)
-                    let is_control_endpoint = iface == RS7_INTERFACE_MI
-                        || page == 0xFF01
-                        || path_upper.contains("MI_02");
-
-                    if is_control_endpoint && page != 0x0001 && page != 0x000C {
-                        if vid == RS7_VID_USB && usb_candidate.is_none() {
-                            usb_candidate = Some(dev);
-                        } else if vid == RS7_VID_24G && wireless_candidate.is_none() {
-                            wireless_candidate = Some(dev);
+                match classify_hid_candidate(vid, pid, iface, page, &path) {
+                    Some(HidCandidateKind::UsbControl) if usb_candidate.is_none() => {
+                        usb_candidate = Some(dev);
+                    }
+                    Some(HidCandidateKind::BluetoothControl) if bt_ctrl_candidate.is_none() => {
+                        bt_ctrl_candidate = Some(dev);
+                    }
+                    Some(HidCandidateKind::BluetoothHidOnly) => {
+                        if page == 0x000C && bt_hid_consumer.is_none() {
+                            bt_hid_consumer = Some(dev);
+                        } else if bt_hid_fallback.is_none() {
+                            bt_hid_fallback = Some(dev);
                         }
                     }
+                    Some(HidCandidateKind::WirelessControl) if wireless_candidate.is_none() => {
+                        wireless_candidate = Some(dev);
+                    }
+                    _ => {}
                 }
             }
 
             if let Some(dev) = usb_candidate {
                 if let Ok(device) = dev.open_device(api) {
-                    return Some((device, ConnectionType::Usb));
+                    return Some(DetectedDevice {
+                        device: Some(device),
+                        connection_type: ConnectionType::Usb,
+                        has_vendor_ctrl: true,
+                    });
                 }
+            }
+            if let Some(dev) = bt_ctrl_candidate {
+                if let Ok(device) = dev.open_device(api) {
+                    return Some(DetectedDevice {
+                        device: Some(device),
+                        connection_type: ConnectionType::Bluetooth,
+                        has_vendor_ctrl: true,
+                    });
+                }
+            }
+            if let Some(dev) = bt_hid_consumer.or(bt_hid_fallback) {
+                let opened = dev.open_device(api).ok();
+                return Some(DetectedDevice {
+                    device: opened,
+                    connection_type: ConnectionType::Bluetooth,
+                    has_vendor_ctrl: false,
+                });
             }
             if let Some(dev) = wireless_candidate {
                 if let Ok(device) = dev.open_device(api) {
-                    return Some((device, ConnectionType::Wireless24G));
+                    return Some(DetectedDevice {
+                        device: Some(device),
+                        connection_type: ConnectionType::Wireless24G,
+                        has_vendor_ctrl: true,
+                    });
                 }
             }
         }
         None
     }
 
-    fn apply_notification(status: &mut DeviceStatus, notif: &DeviceNotification, profile: &MouseProfile) {
-        if let Some(pct) = notif.battery_percentage {
-            status.battery_percentage = pct;
+    fn require_control_device(&mut self) -> Result<HidDevice, String> {
+        match self.detect_device() {
+            Some(det) if det.has_vendor_ctrl => {
+                det.device.ok_or_else(|| {
+                    "Falha ao abrir a interface HID de controle do Mouse RS7.".to_string()
+                })
+            }
+            Some(det) if det.connection_type == ConnectionType::Bluetooth => Err(
+                "Mouse conectado via Bluetooth (modo HID padrão). O firmware Bluetooth do RS7 não expõe a interface de configuração (MI_02); conecte via Cabo USB ou receptor 2.4 GHz para gravar DPI, botões e macros."
+                    .to_string(),
+            ),
+            _ => Err(
+                "Mouse RS7 desconectado. Conecte o cabo USB ou receptor 2.4 GHz para persistir as configurações no hardware."
+                    .to_string(),
+            ),
         }
+    }
+
+    fn apply_notification(
+        status: &mut DeviceStatus,
+        notif: &DeviceNotification,
+        profile: &MouseProfile,
+        mut smoother: Option<&mut BatterySmoother>,
+    ) {
         if let Some(charging) = notif.is_charging {
             status.is_charging = charging;
+            if let Some(ref mut s) = smoother {
+                s.on_charging_state(charging);
+            }
+        }
+        if let Some(pct) = notif.battery_percentage {
+            status.battery_percentage = match smoother {
+                Some(ref mut s) => s.record(pct),
+                None => pct,
+            };
         }
         if let Some(ref fw) = notif.firmware_str {
             if !fw.is_empty() {
@@ -225,14 +428,23 @@ impl DeviceManager {
         timeout_ms: i32,
         status: &mut DeviceStatus,
         profile: &MouseProfile,
-    ) {
+        mut smoother: Option<&mut BatterySmoother>,
+    ) -> Option<u8> {
         let mut read_buf = [0u8; PACKET_SIZE];
+        let mut received_pct = None;
         for _ in 0..5 {
             match dev.read_timeout(&mut read_buf, timeout_ms) {
                 Ok(bytes_read) if bytes_read > 0 => {
                     if let Some(notif) = parse_incoming_packet(&read_buf[..bytes_read]) {
+                        // Ignore stale queued 0x30 battery responses during pre-query drains
+                        if expected_opcode.is_none() && notif.response_opcode == 0x30 {
+                            continue;
+                        }
+                        if notif.response_opcode == 0x30 {
+                            received_pct = notif.battery_percentage;
+                        }
                         let matched = expected_opcode == Some(notif.response_opcode);
-                        Self::apply_notification(status, &notif, profile);
+                        Self::apply_notification(status, &notif, profile, smoother.as_deref_mut());
                         if matched {
                             break;
                         }
@@ -241,16 +453,21 @@ impl DeviceManager {
                 _ => break,
             }
         }
+        received_pct
     }
 
     /// Refresh device status by querying hardware in real time
     pub fn refresh_status(&mut self) -> DeviceStatus {
-        let maybe_conn = self.open_device();
+        let maybe_conn = self.detect_device();
         let profile = self.current_profile.lock().unwrap().clone();
         let mut status = self.current_status.lock().unwrap();
 
-        if let Some((dev, conn_type)) = maybe_conn {
+        if let Some(det) = maybe_conn {
+            let conn_type = det.connection_type;
             let newly_connected = !status.is_connected || status.connection_type != conn_type;
+            if newly_connected {
+                self.battery_smoother.reset();
+            }
             status.is_connected = true;
             status.is_simulation = false;
             status.connection_type = conn_type;
@@ -260,25 +477,88 @@ impl DeviceManager {
                 ConnectionType::Bluetooth => "Bluetooth (Conectado)".to_string(),
                 ConnectionType::Disconnected => "Desconectado".to_string(),
             };
+            status.can_configure = det.has_vendor_ctrl;
 
-            // Process any queued asynchronous notifications (e.g. 0xAA 0xFA 0xD0 / 0x10 / 0x11)
-            Self::drain_and_read_until(&dev, None, 10, &mut status, &profile);
+            if det.has_vendor_ctrl {
+                if let Some(dev) = det.device {
+                    status.battery_supported = true;
 
-            // Query firmware/device info (Opcode 0x03) on connect or if missing
-            if newly_connected || status.firmware_version == "--" {
-                let info_pkt = build_query_device_packet();
-                if dev.write(&info_pkt).is_ok() {
-                    Self::drain_and_read_until(&dev, Some(0x03), 150, &mut status, &profile);
+                    // Process any queued asynchronous notifications (excluding stale 0x30 replies)
+                    Self::drain_and_read_until(
+                        &dev,
+                        None,
+                        10,
+                        &mut status,
+                        &profile,
+                        Some(&mut self.battery_smoother),
+                    );
+
+                    // Query firmware/device info (Opcode 0x03) on connect or if missing
+                    if newly_connected || status.firmware_version == "--" || status.firmware_version == "BLE HID" {
+                        let info_pkt = build_query_device_packet();
+                        if dev.write(&info_pkt).is_ok() {
+                            Self::drain_and_read_until(
+                                &dev,
+                                Some(0x03),
+                                200,
+                                &mut status,
+                                &profile,
+                                Some(&mut self.battery_smoother),
+                            );
+                        }
+                    }
+
+                    // Query real battery percentage & charging status (Opcode 0x30 0xA5)
+                    let bat_pkt = build_query_battery_packet();
+                    if newly_connected {
+                        // On initial connect/wakeup, collect 2-3 quick samples to avoid latching an initial voltage sag
+                        let mut init_samples = Vec::with_capacity(3);
+                        for i in 0..3 {
+                            if i > 0 {
+                                std::thread::sleep(Duration::from_millis(35));
+                            }
+                            if dev.write(&bat_pkt).is_ok() {
+                                if let Some(pct) = Self::drain_and_read_until(
+                                    &dev,
+                                    Some(0x30),
+                                    250,
+                                    &mut status,
+                                    &profile,
+                                    None,
+                                ) {
+                                    init_samples.push(pct);
+                                }
+                            }
+                            if init_samples.len() >= 2 && init_samples[0] == init_samples[1] {
+                                break;
+                            }
+                        }
+                        if let Some(settled) = self.battery_smoother.seed_initial(&init_samples) {
+                            status.battery_percentage = settled;
+                        }
+                    } else if dev.write(&bat_pkt).is_ok() {
+                        Self::drain_and_read_until(
+                            &dev,
+                            Some(0x30),
+                            250,
+                            &mut status,
+                            &profile,
+                            Some(&mut self.battery_smoother),
+                        );
+                    }
                 }
-            }
-
-            // Query real battery percentage & charging status (Opcode 0x30 0xA5)
-            let bat_pkt = build_query_battery_packet();
-            if dev.write(&bat_pkt).is_ok() {
-                Self::drain_and_read_until(&dev, Some(0x30), 200, &mut status, &profile);
+            } else {
+                // Standard BLE HID mode (2717:32B0): active Bluetooth mouse without MI_02 vendor endpoint
+                self.battery_smoother.reset();
+                status.battery_supported = false;
+                status.battery_percentage = 0;
+                status.is_charging = false;
+                status.firmware_version = "BLE HID".to_string();
+                status.receiver_version = "Bluetooth LE (2717:32B0)".to_string();
             }
         } else {
             // MOUSE IS DISCONNECTED: update reactive status!
+            self.battery_smoother.reset();
             status.is_connected = false;
             status.is_simulation = false;
             status.connection_type = ConnectionType::Disconnected;
@@ -287,6 +567,8 @@ impl DeviceManager {
             status.is_charging = false;
             status.firmware_version = "--".to_string();
             status.receiver_version = "--".to_string();
+            status.can_configure = false;
+            status.battery_supported = false;
         }
 
         status.clone()
@@ -305,23 +587,19 @@ impl DeviceManager {
             status.last_packet_hex = hex_str.clone();
         }
 
-        let maybe_conn = self.open_device();
-        if let Some((dev, _)) = maybe_conn {
-            match dev.write(packet) {
-                Ok(bytes_written) => {
-                    // Small delay and read ACK from hardware
-                    std::thread::sleep(Duration::from_millis(16));
-                    let mut read_buf = [0u8; PACKET_SIZE];
-                    let _ = dev.read_timeout(&mut read_buf, 150);
-                    Ok(format!(
-                        "Transmitido ao hardware com sucesso ({} bytes). Pacote: {}",
-                        bytes_written, hex_str
-                    ))
-                }
-                Err(e) => Err(format!("Falha na transmissão HID para o mouse: {}", e)),
+        let dev = self.require_control_device()?;
+        match dev.write(packet) {
+            Ok(bytes_written) => {
+                // Small delay and read ACK from hardware
+                std::thread::sleep(Duration::from_millis(16));
+                let mut read_buf = [0u8; PACKET_SIZE];
+                let _ = dev.read_timeout(&mut read_buf, 150);
+                Ok(format!(
+                    "Transmitido ao hardware com sucesso ({} bytes). Pacote: {}",
+                    bytes_written, hex_str
+                ))
             }
-        } else {
-            Err("Mouse RS7 desconectado. Conecte o cabo USB ou receptor 2.4 GHz para persistir as configurações no hardware.".to_string())
+            Err(e) => Err(format!("Falha na transmissão HID para o mouse: {}", e)),
         }
     }
 
@@ -356,9 +634,7 @@ impl DeviceManager {
     }
 
     pub fn apply_profile(&mut self, profile: MouseProfile) -> Result<String, String> {
-        let (dev, _) = self.open_device().ok_or_else(|| {
-            "Mouse RS7 desconectado. Conecte o cabo USB ou receptor 2.4 GHz para persistir as configurações no hardware.".to_string()
-        })?;
+        let dev = self.require_control_device()?;
 
         // Drain any stale queued responses before writing profile settings
         let mut drain = [0u8; PACKET_SIZE];
@@ -478,7 +754,7 @@ mod tests {
     fn test_disconnected_state_when_no_hardware() {
         let mut mgr = DeviceManager::new();
         let s = mgr.refresh_status();
-        if mgr.open_device().is_none() {
+        if mgr.detect_device().is_none() {
             assert!(!s.is_connected);
             assert_eq!(s.battery_percentage, 0);
             assert_eq!(s.connection_name, "Desconectado");
@@ -502,6 +778,8 @@ mod tests {
             debounce_time_ms: 4,
             is_simulation: false,
             last_packet_hex: String::new(),
+            can_configure: true,
+            battery_supported: true,
         };
 
         let info_notif = DeviceNotification {
@@ -515,7 +793,7 @@ mod tests {
             firmware_str: Some("v2.2.1".to_string()),
             receiver_str: Some("Feb 20 2024 20:18:19".to_string()),
         };
-        DeviceManager::apply_notification(&mut status, &info_notif, &profile);
+        DeviceManager::apply_notification(&mut status, &info_notif, &profile, None);
         assert_eq!(status.battery_percentage, 0);
         assert_eq!(status.firmware_version, "v2.2.1");
         assert_eq!(status.receiver_version, "Feb 20 2024 20:18:19");
@@ -531,21 +809,51 @@ mod tests {
             firmware_str: None,
             receiver_str: None,
         };
-        DeviceManager::apply_notification(&mut status, &bat_notif, &profile);
+        DeviceManager::apply_notification(&mut status, &bat_notif, &profile, None);
         assert_eq!(status.battery_percentage, 82);
         assert!(status.is_charging);
     }
 
     #[test]
+    fn test_battery_smoother_ignores_transient_drops_and_tracks_real_changes() {
+        let mut smoother = BatterySmoother::default();
+        // Initial connection startup consensus avoids transient 80% wakeup sag
+        assert_eq!(smoother.seed_initial(&[80, 100, 100]), Some(100));
+
+        // Brief dips (100 -> 80 -> 80 -> 80 -> 100) must not flicker the displayed 100%
+        for sample in [80, 80, 80, 80, 100, 100, 100] {
+            assert_eq!(smoother.record(sample), 100);
+        }
+
+        // Gradual small discharge (100 -> 98) settles after small confirmation threshold
+        for _ in 0..3 {
+            smoother.record(98);
+        }
+        assert_eq!(smoother.record(98), 98);
+
+        // Sustained large drop (98 -> 80) eventually updates once consistently confirmed
+        let mut last = 98;
+        for _ in 0..8 {
+            last = smoother.record(80);
+        }
+        assert_eq!(last, 80);
+
+        // Single initial 0% before a real reading does not latch 0%
+        smoother.reset();
+        assert_eq!(smoother.record(0), 0);
+        assert_eq!(smoother.record(95), 95);
+    }
+
+    #[test]
     fn test_device_manager_apply() {
         let mut mgr = DeviceManager::new();
-        if mgr.open_device().is_some() {
+        if mgr.detect_device().is_some_and(|d| d.has_vendor_ctrl) {
             println!("Testing apply_profile on physical mouse...");
             let prof = MouseProfile::default();
             let res = mgr.apply_profile(prof);
             println!("apply_profile result: {:?}", res);
         } else {
-            println!("No device found to test apply.");
+            println!("No configurable device found to test apply.");
         }
     }
 }

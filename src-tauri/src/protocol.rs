@@ -3,7 +3,55 @@ use serde::{Deserialize, Serialize};
 pub const RS7_VID_USB: u16 = 0xA8A4;
 pub const RS7_VID_24G: u16 = 0xA8A5;
 pub const RS7_PID: u16 = 0x2255;
+pub const RS7_VID_BT: u16 = 0x2717;
+pub const RS7_PID_BT: u16 = 0x32B0;
 pub const RS7_INTERFACE_MI: i32 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HidCandidateKind {
+    UsbControl,
+    WirelessControl,
+    BluetoothControl,
+    BluetoothHidOnly,
+}
+
+/// Classify a HID interface candidate belonging to the SMAILWOLF RS7 mouse
+/// across USB (`A8A4:2255`), 2.4 GHz (`A8A5:2255`), and Bluetooth LE (`2717:32B0`).
+pub fn classify_hid_candidate(
+    vid: u16,
+    pid: u16,
+    iface: i32,
+    page: u16,
+    path: &str,
+) -> Option<HidCandidateKind> {
+    let path_upper = path.to_uppercase();
+    let is_control_endpoint =
+        iface == RS7_INTERFACE_MI || page == 0xFF01 || path_upper.contains("MI_02");
+    let is_bt_transport = (vid == RS7_VID_BT && pid == RS7_PID_BT)
+        || ((vid == RS7_VID_USB || vid == RS7_VID_24G)
+            && pid == RS7_PID
+            && (path_upper.contains("BTHLE") || path_upper.contains("00001812")));
+
+    if is_bt_transport {
+        if is_control_endpoint && page != 0x0001 && page != 0x000C {
+            Some(HidCandidateKind::BluetoothControl)
+        } else {
+            Some(HidCandidateKind::BluetoothHidOnly)
+        }
+    } else if (vid == RS7_VID_USB || vid == RS7_VID_24G) && pid == RS7_PID {
+        if is_control_endpoint && page != 0x0001 && page != 0x000C {
+            if vid == RS7_VID_USB {
+                Some(HidCandidateKind::UsbControl)
+            } else {
+                Some(HidCandidateKind::WirelessControl)
+            }
+        } else {
+            None
+        }
+    } else {
+        None
+    }
+}
 
 pub const PACKET_SIZE: usize = 65;
 
@@ -555,7 +603,7 @@ pub fn parse_incoming_packet(data: &[u8]) -> Option<DeviceNotification> {
     match cmd_type {
         // Battery & charging status response: [AA, 30, A5, ..., pct@8, charging@9, ...]
         0x30 => {
-            if slice.len() < 10 {
+            if slice.len() < 10 || slice[2] != 0xA5 {
                 return None;
             }
             let raw_pct = slice[8];
@@ -698,6 +746,11 @@ mod tests {
         let notif_invalid = parse_incoming_packet(&resp).expect("Should return struct with None fields");
         assert_eq!(notif_invalid.battery_percentage, None);
         assert_eq!(notif_invalid.is_charging, None);
+
+        // Non-0xA5 0x30 packets should be ignored
+        resp[2] = 0x00;
+        resp[8] = 80;
+        assert!(parse_incoming_packet(&resp).is_none());
     }
 
     #[test]
@@ -868,5 +921,66 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn test_classify_hid_candidate_usb_wireless_and_bluetooth() {
+        assert_eq!(
+            classify_hid_candidate(
+                RS7_VID_USB,
+                RS7_PID,
+                2,
+                0xFF01,
+                r"\\?\hid#vid_a8a4&pid_2255&mi_02#7&1234"
+            ),
+            Some(HidCandidateKind::UsbControl)
+        );
+        assert_eq!(
+            classify_hid_candidate(
+                RS7_VID_24G,
+                RS7_PID,
+                2,
+                0xFF01,
+                r"\\?\hid#vid_a8a5&pid_2255&mi_02#7&1234"
+            ),
+            Some(HidCandidateKind::WirelessControl)
+        );
+        // Standard mouse/consumer endpoints on USB/2.4G must be rejected
+        assert_eq!(
+            classify_hid_candidate(
+                RS7_VID_24G,
+                RS7_PID,
+                0,
+                0x0001,
+                r"\\?\hid#vid_a8a5&pid_2255&mi_00&col01#7&1234"
+            ),
+            None
+        );
+        // Bluetooth LE HID-over-GATT RS7 mouse (2717:32B0)
+        assert_eq!(
+            classify_hid_candidate(
+                RS7_VID_BT,
+                RS7_PID_BT,
+                -1,
+                0x0001,
+                r"\\?\hid#{00001812-0000-1000-8000-00805f9b34fb}_dev_vid&012717_pid&32b0&col01"
+            ),
+            Some(HidCandidateKind::BluetoothHidOnly)
+        );
+        assert_eq!(
+            classify_hid_candidate(
+                RS7_VID_BT,
+                RS7_PID_BT,
+                -1,
+                0x000C,
+                r"\\?\hid#{00001812-0000-1000-8000-00805f9b34fb}_dev_vid&012717_pid&32b0&col02"
+            ),
+            Some(HidCandidateKind::BluetoothHidOnly)
+        );
+        // Unrelated Bluetooth/USB devices must not match
+        assert_eq!(
+            classify_hid_candidate(0x1C4F, 0x0002, 0, 0x0001, r"\\?\hid#vid_1c4f&pid_0002"),
+            None
+        );
     }
 }

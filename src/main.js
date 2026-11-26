@@ -39,6 +39,8 @@ let currentStatus = {
   debounce_time_ms: 4,
   is_simulation: false,
   last_packet_hex: "",
+  can_configure: false,
+  battery_supported: false,
 };
 
 let currentProfile = {
@@ -93,10 +95,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   const btnRefresh = document.getElementById("btnRefreshDevice");
   if (btnRefresh) {
     btnRefresh.addEventListener("click", async () => {
-      btnRefresh.textContent = "🔄 Verificando...";
+      btnRefresh.textContent = "Verificando...";
       await pollDeviceStatus();
       setTimeout(() => {
-        btnRefresh.textContent = "🔄 Verificar Novamente";
+        btnRefresh.textContent = "Verificar Novamente";
       }, 600);
     });
   }
@@ -152,14 +154,16 @@ function applyDeviceStatus(status) {
 
   if (prevConnected !== status.is_connected) {
     if (status.is_connected) {
+      const batMsg = status.battery_supported === false ? "N/D (BLE)" : `${status.battery_percentage}%`;
       showToast(`Mouse RS7 conectado via ${status.connection_name}!`);
-      logProtocol(`[HARDWARE CONECTADO] ${status.connection_name} | Bateria: ${status.battery_percentage}% | Carregando: ${status.is_charging ? "Sim" : "Não"} | FW: ${status.firmware_version}`);
+      logProtocol(`[HARDWARE CONECTADO] ${status.connection_name} | Bateria: ${batMsg} | Carregando: ${status.is_charging ? "Sim" : "Não"} | FW: ${status.firmware_version}`);
     } else {
       showToast("Mouse RS7 desconectado.");
       logProtocol(`[HARDWARE DESCONECTADO] Dispositivo desconectado.`);
     }
   } else if (
     status.is_connected &&
+    status.battery_supported !== false &&
     (prevCharging !== status.is_charging || prevBattery !== status.battery_percentage)
   ) {
     logProtocol(`[BATERIA] Nível: ${status.battery_percentage}% | Carregamento: ${status.is_charging ? "Ativo" : "Inativo"}`);
@@ -187,6 +191,13 @@ function updateUI() {
   updateProtocolTab();
 }
 
+const CONN_ICONS = {
+  usb: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3m0 0l-2 2m2-2l2 2M5 7v2a3 3 0 003 3m3-4v1a3 3 0 01-3 3"/><circle cx="8" cy="14" r="1" fill="currentColor"/></svg>',
+  bluetooth: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5l7 6L8 14V2l3.5 3-7 6"/></svg>',
+  wireless: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 7a7 7 0 0110 0M5.5 9.5a3.5 3.5 0 015 0"/><circle cx="8" cy="12.5" r="1" fill="currentColor"/></svg>',
+  offline: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 3l10 10M13 3L3 13"/></svg>',
+};
+
 function updateHeaderWidget() {
   const connDot = document.getElementById("connDot");
   const connIcon = document.getElementById("connIcon");
@@ -204,21 +215,27 @@ function updateHeaderWidget() {
     connDot.className = "status-dot online";
     connName.textContent = currentStatus.connection_name;
     if (currentStatus.connection_type.includes("Usb")) {
-      connIcon.textContent = "🔌";
+      connIcon.innerHTML = CONN_ICONS.usb;
     } else if (currentStatus.connection_type.includes("Bluetooth")) {
-      connIcon.textContent = "🔵";
+      connIcon.innerHTML = CONN_ICONS.bluetooth;
     } else {
-      connIcon.textContent = "📶";
+      connIcon.innerHTML = CONN_ICONS.wireless;
     }
     if (disconnectedBanner) disconnectedBanner.style.display = "none";
     if (cardHwStatus) {
-      cardHwStatus.textContent = "Hardware Conectado";
-      cardHwStatus.style.borderColor = "var(--accent-green)";
-      cardHwStatus.style.color = "var(--accent-green)";
+      if (currentStatus.can_configure === false) {
+        cardHwStatus.textContent = "Bluetooth (Somente Leitura)";
+        cardHwStatus.style.borderColor = "var(--accent-cyan)";
+        cardHwStatus.style.color = "var(--accent-cyan)";
+      } else {
+        cardHwStatus.textContent = "Hardware Conectado";
+        cardHwStatus.style.borderColor = "var(--accent-green)";
+        cardHwStatus.style.color = "var(--accent-green)";
+      }
     }
   } else {
     connDot.className = "status-dot offline";
-    connIcon.textContent = "❌";
+    connIcon.innerHTML = CONN_ICONS.offline;
     connName.textContent = "Desconectado";
     if (disconnectedBanner) disconnectedBanner.style.display = "flex";
     if (cardHwStatus) {
@@ -241,7 +258,23 @@ function updateHeaderWidget() {
   const gaugeStatus = document.getElementById("gaugeStatusText");
   const batteryBarProgress = document.getElementById("batteryBarProgress");
 
-  if (currentStatus.is_connected) {
+  if (currentStatus.is_connected && currentStatus.battery_supported === false) {
+    batteryPercent.textContent = "N/D";
+    batteryFill.style.width = "0%";
+    chargeIcon.style.display = "none";
+    batteryBody.classList.remove("charging");
+    batteryStatusSub.textContent = "Sem telemetria (BT)";
+
+    if (gaugePct) {
+      gaugePct.textContent = "N/D";
+      gaugePct.style.color = "var(--text-secondary)";
+    }
+    if (gaugeStatus) gaugeStatus.textContent = "Bluetooth conectado (sem leitura de bateria)";
+    if (batteryBarProgress) {
+      batteryBarProgress.style.width = "0%";
+      batteryBarProgress.classList.remove("charging");
+    }
+  } else if (currentStatus.is_connected) {
     const pct = Math.max(0, Math.min(100, currentStatus.battery_percentage));
     let fillGradient;
     let levelColor;
@@ -315,7 +348,9 @@ function updateOverviewTab() {
     : (pct <= 20 ? "Bateria Baixa" : "Em Bateria");
 
   document.getElementById("infoBattery").textContent = currentStatus.is_connected
-    ? `${pct}% (${batteryDetail})`
+    ? (currentStatus.battery_supported === false
+      ? "Indisponível no modo Bluetooth"
+      : `${pct}% (${batteryDetail})`)
     : "Indisponível (Desconectado)";
 
   document.getElementById("infoCharging").textContent = currentStatus.is_connected
@@ -586,7 +621,7 @@ function updateMacrosTab() {
         <td>${item.value}</td>
         <td>${item.timestamp}ms</td>
         <td>
-          <button class="btn btn-secondary btn-sm" onclick="removeMacroItem(${idx})">✕</button>
+          <button class="btn btn-secondary btn-sm" onclick="removeMacroItem(${idx})">Remover</button>
         </td>
       `;
       tbody.appendChild(tr);
@@ -940,7 +975,8 @@ function setupMacroControls() {
     if (!isRecording) {
       isRecording = true;
       recordStartTime = Date.now();
-      btnRecord.textContent = "⏹ Parar Gravação";
+      const recLabel = btnRecord.querySelector(".rec-label");
+      if (recLabel) recLabel.textContent = "Parar Gravação";
       btnRecord.classList.add("recording");
       showToast("Pressione as teclas do teclado para gravar os eventos...");
 
@@ -948,7 +984,8 @@ function setupMacroControls() {
       window.addEventListener("keyup", handleRecordKeyUp);
     } else {
       isRecording = false;
-      btnRecord.textContent = "● Gravar Teclas";
+      const recLabel = btnRecord.querySelector(".rec-label");
+      if (recLabel) recLabel.textContent = "Gravar Teclas";
       btnRecord.classList.remove("recording");
       window.removeEventListener("keydown", handleRecordKey);
       window.removeEventListener("keyup", handleRecordKeyUp);
